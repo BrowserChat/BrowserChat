@@ -1,0 +1,16 @@
+{
+  "name": "OrionChat",
+  "short_name": "Orion",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101218",
+  "theme_color": "#7578e1",
+  "icons": [
+    {
+      "src": "imgs/icons/orion_192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}

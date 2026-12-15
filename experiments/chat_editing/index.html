@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="ie=edge">
+    <meta name="description" content="Chat editing">
+    <title>Chat editing - OrionChat</title>
+    <link rel="icon" href="../../favicon.png">
+    <link rel="stylesheet" href="../../css/chat.css?v=4.0.0">
+    <link rel="stylesheet" href="../../css/labs.css?v=1.1.0">
+</head>
+<body>
+<div class="container">
+    <div id="all_dialogs"></div>
+    <div class="conversations">
+        <div class="jsClose"></div>
+    </div>
+    <div id="experiments" class="labs">
+        <div class="center">
+            <h1>Chat editing</h1>
+            <p>Edit or remove specific parts of chat conversations</p>
+            <div class="center">
+                <button onclick="saveChanges()" id="save_changes">Save Changes</button>
+                <button class="add_field" onclick="addField()">Add field</button>
+                <br><br>
+            </div>
+            <div class="center">
+                <div class="info_warning"></div>
+                <div id="edit_task"></div>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="../../js/db.js?v=1.0.0"></script>
+<script src="../../js/edit.js?v=1.0.0"></script>
+<style>
+    #edit_task textarea {
+        width: 100%;
+        min-height: 70px;
+        padding: 8px !important;
+        border-radius: 5px !important;
+        box-sizing: border-box;
+    }
+    #edit_task button {
+        width: fit-content;
+    }
+    #my_form {
+        max-height: 70dvh;
+        overflow-y: auto;
+    }
+    .block {
+        display: flex;
+        flex-direction: column;
+        width: 80%;
+        margin: 0 auto 24px;
+    }
+    .role_select {
+        width: auto;
+        min-height: 32px;
+        padding: 4px 10px;
+    }
+    .save {
+        color: #fff;
+        background-color: #25a359;
+        font-weight: 600;
+    }
+</style>
+</body>
+</html>

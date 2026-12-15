@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Sandbox</title>
+</head>
+<body>
+<script>
+    const originalConsoleLog = console.log;
+    const originalConsoleError = console.error;
+    const originalConsoleWarn = console.warn;
+
+    function postToParent(payload) {
+        if (window.parent && window.parent !== window) {
+            window.parent.postMessage(payload, '*');
+        }
+    }
+
+    function serializeArg(val) {
+        if (val === undefined) return 'undefined';
+        if (val === null) return null;
+        if (typeof val === 'object') {
+            try {
+                return JSON.parse(JSON.stringify(val));
+            } catch {
+                return String(val);
+            }
+        }
+        if (typeof val === 'function') return val.toString();
+        return val;
+    }
+
+    console.log = function (...args) {
+        postToParent({ type: 'log', args: args.map(serializeArg) });
+        originalConsoleLog.apply(console, args);
+    };
+    console.warn = function (...args) {
+        postToParent({ type: 'log', args: args.map(serializeArg) });
+        originalConsoleWarn.apply(console, args);
+    };
+    console.error = function (...args) {
+        postToParent({ type: 'log', args: args.map(serializeArg) });
+        originalConsoleError.apply(console, args);
+    };
+
+    async function asyncEval(code) {
+        const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+        // Try evaluating as expression/statements; fall back to indirect eval for compatibility
+        try {
+            const result = eval(code);
+            if (result && typeof result.then === 'function') {
+                return await result;
+            }
+            return result;
+        } catch (err) {
+            if (err instanceof SyntaxError) {
+                const fn = new AsyncFunction(code);
+                return await fn();
+            }
+            throw err;
+        }
+    }
+
+    window.addEventListener('message', async (event) => {
+        if (event.source !== window.parent) {
+            return;
+        }
+        const data = event.data;
+        if (!data || typeof data.code !== 'string') {
+            return;
+        }
+        try {
+            const result = await asyncEval(data.code);
+            postToParent({
+                type: 'result',
+                executionId: data.executionId || null,
+                result: serializeArg(result)
+            });
+        } catch (error) {
+            postToParent({
+                type: 'error',
+                executionId: data.executionId || null,
+                error: error && error.message ? error.message : String(error)
+            });
+        }
+    });
+</script>
+</body>
+</html>

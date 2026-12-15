@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="ie=edge">
+    <meta name="description" content="Orion: Open source, unified AI chat interface.">
+    <title>OrionChat</title>
+    <script>
+        let chat_id = String(new Date().getTime());
+    </script>
+    <link rel="icon" href="favicon.png">
+    <link rel="stylesheet" href="css/highlight_js/themes/github-dark-dimmed.css?v=1.0.3">
+    <link rel="stylesheet" href="css/chat.css?v=4.0.3">
+    <link rel="manifest" href="manifest.json">
+    <meta property="og:type" content="article">
+    <meta property="og:title" content="OrionChat">
+    <meta property="og:description" content="OrionChat: Open source, unified AI chat interface.">
+    <meta property="og:image" content="https://eliaspereirah.github.io/OrionChat/imgs/screenshot.png">
+    <meta property="og:locale" content="en-US">
+    <meta property="og:url" content="https://eliaspereirah.github.io/OrionChat/">
+</head>
+<body>
+<div class="container">
+    <div id="all_dialogs"></div>
+    <button type="button" id="settings" aria-label="Open chat history"></button>
+    <aside class="conversations" aria-label="Chat history sidebar">
+        <button type="button" class="jsClose" aria-label="Close sidebar"></button>
+        <div class="history">
+            <button type="button" id="new_chat">New Chat</button>
+            <button type="button" id="open_options">Options</button>
+            <button type="button" id="command_palette_btn" title="Shortcut: Ctrl + K">Quick Jump (Ctrl+K)</button>
+            <button type="button" id="export_chat_btn">Export Chat</button>
+            <button type="button" id="theme_toggle">Light Mode 🔆</button>
+            <div id="delete_history">
+                Delete:
+                <label class="switch">
+                    <input id="can_delete" type="checkbox" aria-label="Toggle delete mode">
+                    <span class="slider round"></span>
+                </label>
+            </div>
+            <div id="search_chats">
+                <label for="input_search" class="sr_only">Search chats</label>
+                <input id="input_search" type="text" placeholder="Search chats">
+            </div>
+        </div>
+    </aside>
+    <main class="chat">
+        <div tabindex="-1" id="chat-messages">
+            <div class="message start_msg" id="welcome"><p>Welcome to Orion!</p><br></div>
+        </div>
+        <button type="button" id="scroll_bottom_btn" class="ds_none" aria-label="Scroll to bottom" title="Scroll to bottom">↓</button>
+        <div id="loading">
+            <div class="dot"></div>
+            <div class="dot"></div>
+            <div class="dot"></div>
+        </div>
+        <div class="chat-input">
+            <div id="command_suggestions" class="command_suggestions ds_none" role="listbox" aria-label="Command suggestions"></div>
+            <div id="attachment_preview" class="attachment_preview ds_none"></div>
+            <div class="chat_wrap">
+                <label class="ta_label"><textarea id="ta_chat" placeholder="Ask me something" aria-label="Message input"></textarea></label>
+                <div class="wrap_rec_and_up">
+                    <label title="Upload file (or paste/drop)" class="upload_picture" aria-label="Upload file">
+                        <input id="fileInput" class="ds_none" type="file" name="fileInput">
+                    </label>
+                    <button type="button" title="Stop generating" class="ds_none" id="stop_gen" aria-label="Stop generating">■</button>
+                    <button type="button" title="Send" class="ds_none" id="send" aria-label="Send message"></button>
+                    <div class="wrap_mic_icon">
+                        <button type="button" id="voice_rec" aria-label="Record voice" title="Record voice"></button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+</div>
+<script src="js/library/showdown@2.1.0.js?v=2.1.0"></script>
+<script src="js/library/highlight.js?v=11.9.0"></script>
+<script src="js/security.js?v=1.0.0"></script>
+<script src="js/db.js?v=1.0.0"></script>
+<script src="js/md5.js?v=1.0.1"></script>
+<script src="js/prompts.js?v=1.1.0"></script>
+<script src="js/tools_list.js?v=1.2.0"></script>
+<script src="js/providers.js?v=1.0.2"></script>
+<script src="js/google_cse.js?v=1.1.1"></script>
+<script src="js/storage_manager.js?v=2.0.0"></script>
+<script src="js/tts.js?v=2.0.0"></script>
+<script src="js/stt.js?v=2.0.0"></script>
+<script src="js/voice_rec.js?v=2.0.0"></script>
+<script src="js/gemini_file_search.js?v=2.0.2"></script>
+<script src="js/math_diagrams.js?v=1.0.3"></script>
+<script src="js/script.js?v=4.0.3"></script>
+<script src="js/search_chats.js?v=1.0.0"></script>
+<div class="recording-animation">
+    <div class="recording-indicator"></div>
+    <div class="bar"></div>
+    <div class="bar"></div>
+    <div class="bar"></div>
+    <div class="bar"></div>
+    <div class="bar"></div>
+    <div class="bar"></div>
+    <div class="bar"></div>
+    <div class="bar"></div>
+    <div class="bar"></div>
+    <div class="bar"></div>
+    <button type="button" id="cancel_rec_btn" class="cancel_rec_btn" title="Cancel recording" aria-label="Cancel recording">Cancel</button>
+</div>
+</body>
+</html>
