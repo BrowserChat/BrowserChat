@@ -1,5 +1,5 @@
-# OrionChat
-OrionChat is a free and open-source web-based chat interface that simplifies interactions with various generative AI providers.
+# BrowserChat
+BrowserChat is a free and open-source web-based chat interface that simplifies interactions with various generative AI providers.
 
 It provides a unified platform for chatting and exploring multiple large language models (LLMs), including:
 
@@ -18,15 +18,15 @@ It provides a unified platform for chatting and exploring multiple large languag
 
 
 ## Chat Interface Screenshot
-![OrionChat Screenshot](imgs/screenshot_dark_theme.jpg "OrionChat Screenshot - Dark Theme")
+![BrowserChat Screenshot](imgs/screenshot_dark_theme.jpg "BrowserChat Screenshot - Dark Theme")
 
 
-With Orion, you can easily navigate and assess the strengths and limitations of different AI models through an intuitive,
+With BrowserChat, you can easily navigate and assess the strengths and limitations of different AI models through an intuitive,
 user-friendly interface.
 
 ## Key Features
 
-- 🖥️ [Browser](https://eliaspereirah.github.io/OrionChat/) - No need to download anything ⚡️
+- 🖥️ [Browser](https://eliaspereirah.github.io/BrowserChat/) - No need to download anything ⚡️
 - ✅ Code Execution (Execute code with Google Gemini)
 - 🗣️ TTS - Realistic text-to-speech using ElevenLabs
 - 🎙️ STT - Speech-to-Text using Groq/Whisper ️
@@ -44,7 +44,7 @@ user-friendly interface.
 
 ## Changes
 
-1. OrionChat now includes only one model per provider, which makes the interface more streamlined;
+1. BrowserChat now includes only one model per provider, which makes the interface more streamlined;
     
     however, you can add as many models as you like via the interface.
 
@@ -70,7 +70,7 @@ Some companies offer free API access. Check their terms and conditions before yo
 
 ### Live Code Preview for HTML/CSS/JS
 
-OrionChat can now render HTML, CSS, and JavaScript code snippets directly within the chat interface.
+BrowserChat can now render HTML, CSS, and JavaScript code snippets directly within the chat interface.
 ![Live Code Preview Screenshot](imgs/screenshot_code_preview.jpg "Live Code Preview Screenshot")
 
 When the AI generates a code block containing these languages, a "Preview" button will appear, allowing you to instantly
@@ -101,8 +101,8 @@ You can now use this feature when using any Gemini 2.0 model, whether flash or p
 
 File Search is a new feature of the Google Gemini API that allows you to index your own files and use them as context for Gemini.
 
-Note: OrionChat does not provide an interface for creating a `FileSearchStore` and uploading files to it. 
-You can do this via the Google API and then configure the name (ID) of your store in OrionChat.
+Note: BrowserChat does not provide an interface for creating a `FileSearchStore` and uploading files to it. 
+You can do this via the Google API and then configure the name (ID) of your store in BrowserChat.
 
 
 ### Deep Thinking
@@ -157,14 +157,14 @@ to your system prompt, and this will pass the current date to the LLM every time
 
 # Some Observations
 ### About images/videos/PDFs 
-When you upload an image, video, or PDF to OrionChat, it isn’t stored locally.
+When you upload an image, video, or PDF to BrowserChat, it isn’t stored locally.
 You’ll need to re-upload it each time you want the AI to use it as context. 
 Otherwise, asking about it may cause the AI to hallucinate. 
 
 The upside is better token efficiency.
 
 ### Select AI model via URL
-Example: https://eliaspereirah.github.io/OrionChat/?model=moonshotai/kimi-k2-instruct&platform=Groq will select the `moonshotai/kimi-k2-instruct` model for the `Groq` platform.
+Example: https://eliaspereirah.github.io/BrowserChat/?model=moonshotai/kimi-k2-instruct&platform=Groq will select the `moonshotai/kimi-k2-instruct` model for the `Groq` platform.
 
 This way, you can save the URL in your bookmarks, making it easier to switch between models for different types of tasks.
 
@@ -180,30 +180,30 @@ First, interact with the AI, and the edit option will appear right below the res
 From then on, you can edit the conversation and add new examples as you wish.
 
 ### Old chats
-Orion will automatically delete older chats when the number of chats exceeds 512, so the maximum chat history will be 512.
+BrowserChat will automatically delete older chats when the number of chats exceeds 512, so the maximum chat history will be 512.
 
 The reason for this is to prevent local memory from becoming too full.
 
 
 # How to Run
 
-If you prefer, you can use OrionChat via GitHub Pages, this is the easiest way and there's no need to download or clone this repository.
+If you prefer, you can use BrowserChat via GitHub Pages, this is the easiest way and there's no need to download or clone this repository.
 
-Just visit https://eliaspereirah.github.io/OrionChat/
+Just visit https://eliaspereirah.github.io/BrowserChat/
 
 ## Run locally
 
-If you want to run OrionChat locally first clone this repository.
+If you want to run BrowserChat locally first clone this repository.
 
 You can clone it by running the following command in your terminal:
 
 ```bash
-git clone https://github.com/EliasPereirah/OrionChat.git
+git clone https://github.com/EliasPereirah/BrowserChat.git
 ```
-Or download the zip file from the repository by clicking on the green button "Code" and then [Download ZIP](https://github.com/EliasPereirah/OrionChat/archive/refs/heads/master.zip).
+Or download the zip file from the repository by clicking on the green button "Code" and then [Download ZIP](https://github.com/EliasPereirah/BrowserChat/archive/refs/heads/master.zip).
 
 After downloading, just open the folder and click on index.html if you don't have a server.
-If you do, just access the directory where the project was saved, eg: http://localhost/OrionChat/. It's that simple.
+If you do, just access the directory where the project was saved, eg: http://localhost/BrowserChat/. It's that simple.
 
 
 # Google CSE API Key
@@ -216,7 +216,7 @@ To allow AI to search using Google, you will need Google CSE (Custom Search Engi
 - First, create a custom search here [Google CSE Panel](https://programmablesearchengine.google.com/controlpanel/all)
 - Copy your CX ID
 - Go to [Google Developers](https://developers.google.com/custom-search/v1/introduction) and click on *Get a Key* to get your API Key
-- Now just enter CX and API key in Orion. for that go to Options -> More Options and make the configuration.
+- Now just enter CX and API key in BrowserChat. for that go to Options -> More Options and make the configuration.
 - To use the functionality in chat, you need to put an "s:" at the beginning of your prompt, e.g. "s: what's today's news"
 - *Note: Google Search will only return snippets of search results, which may not have enough context for AI to respond.
   It is recommended to implement the solution below for best results.
@@ -226,7 +226,7 @@ For better search results, you can configure a "RAG endpoint".
 
 Just follow the instructions at https://github.com/EliasPereirah/SearchAugmentedLLM/
 
-After that you can enter the search endpoint you just created in the OrionChat interface.
+After that you can enter the search endpoint you just created in the BrowserChat interface.
 Click on "Options" -> "Advanced" enter the "RAG endpoint" and click "Activate".
 
 Now whenever you want the AI to do a search to answer your question, write at the beginning of your prompt
