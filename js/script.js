@@ -1,4 +1,4 @@
-/* OrionChat Main Controller */
+/* BrowserChat Main Controller */
 let can_delete_history = false;
 let max_chats_history = 512;
 let save_history = true;
@@ -17,7 +17,7 @@ let endpoint = localStorage.getItem('endpoint') || '';
 let last_user_input = '';
 let last_auto_yt_fn_call = 0;
 let is_chat_enabled = true;
-let SITE_TITLE = 'OrionChat';
+let SITE_TITLE = 'BrowserChat';
 let js_code = '';
 let js_code_exec_finished = true;
 let js_code_exec_output = '';
@@ -1906,7 +1906,7 @@ function ragEndpointDialog() {
         <button type="button" onclick="saveRagEndpoint()">Activate</button>
         <div>
             ${disableBlock}
-            <p>Learn more: <a target="_blank" rel="noopener" href="https://github.com/EliasPereirah/OrionChat#rag-endpoint">RAG endpoint</a></p>
+            <p>Learn more: <a target="_blank" rel="noopener" href="https://github.com/EliasPereirah/BrowserChat#rag-endpoint">RAG endpoint</a></p>
         </div>`;
     createDialog(cnt, 0, 'optionsDialog');
 }
@@ -2458,7 +2458,7 @@ function dialogSetYouTubeCaptionApiEndpoint() {
             <button type="button" onclick="setYouTubeCaptionApiEndpoint()">Save</button>
             <p>Share a YouTube URL and the AI will answer based on the video captions.</p>
         </div>
-        <div><p>More info: <a target="_blank" rel="noopener" href="https://github.com/EliasPereirah/OrionChat/tree/master#youtube-caption">YouTube Caption Docs</a></p></div>`;
+        <div><p>More info: <a target="_blank" rel="noopener" href="https://github.com/EliasPereirah/BrowserChat/tree/master#youtube-caption">YouTube Caption Docs</a></p></div>`;
     createDialog(cnt, 0, 'optionsDialog');
 }
 

@@ -1,6 +1,6 @@
 {
-  "name": "OrionChat",
-  "short_name": "Orion",
+  "name": "TheBrowserChat",
+  "short_name": "BrowserChat",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

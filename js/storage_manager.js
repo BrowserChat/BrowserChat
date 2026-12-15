@@ -214,7 +214,7 @@
         }
 
         if (format === 'md') {
-            const lines = [`# ${chat.title || 'OrionChat Conversation'}`, ''];
+            const lines = [`# ${chat.title || 'BrowserChat Conversation'}`, ''];
             if (chat.model) {
                 lines.push(`_Model: ${chat.model} (${chat.platform || 'unknown'})_`, '');
             }
@@ -243,7 +243,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>${esc(chat.title || 'OrionChat Export')}</title>
+<title>${esc(chat.title || 'BrowserChat Export')}</title>
 <style>
 body{font-family:system-ui,-apple-system,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;background:#101218;color:#e4e4e7;line-height:1.6}
 .msg{padding:1rem 1.25rem;border-radius:10px;margin-bottom:1rem;border:1px solid #2d3039}
@@ -254,7 +254,7 @@ code{font-family:ui-monospace,monospace}
 </style>
 </head>
 <body>
-<h1>${esc(chat.title || 'OrionChat Export')}</h1>
+<h1>${esc(chat.title || 'BrowserChat Export')}</h1>
 ${bodyParts}
 </body>
 </html>`;

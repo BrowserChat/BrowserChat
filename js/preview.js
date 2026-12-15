@@ -41,6 +41,6 @@ ${'<'}/script>`;
     if (previewData && iframe) {
         iframe.srcdoc = injectPreviewNavGuard(previewData);
         const titleMatch = previewData.match(/<title>(.*?)<\/title>/i);
-        document.title = titleMatch?.[1]?.trim() || 'OrionChat Preview';
+        document.title = titleMatch?.[1]?.trim() || 'BrowserChat Preview';
     }
 })();
