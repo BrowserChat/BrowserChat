@@ -902,7 +902,7 @@ html[data-theme="dark"] #settings {
 }
 
 .start_msg:before {
-    content: 'Orion: ';
+    content: 'BrowserChat: ';
 }
 
 .jsClose:before {
