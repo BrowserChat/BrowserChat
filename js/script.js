@@ -209,6 +209,28 @@ function createMessageActionBar(msgIndex, role, msgObj) {
     const bar = document.createElement('div');
     bar.className = 'btn-ft-group';
 
+    const menu = document.createElement('div');
+    menu.className = 'msg_actions_menu ds_none';
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'msg_actions_toggle';
+    toggleBtn.textContent = '⋯';
+    toggleBtn.title = 'Message actions';
+    toggleBtn.setAttribute('aria-label', 'Message actions');
+    toggleBtn.setAttribute('aria-expanded', 'false');
+
+    toggleBtn.onclick = (e) => {
+        e.stopPropagation();
+        const isOpen = !menu.classList.contains('ds_none');
+        document.querySelectorAll('.msg_actions_menu').forEach(m => m.classList.add('ds_none'));
+        document.querySelectorAll('.msg_actions_toggle').forEach(b => b.setAttribute('aria-expanded', 'false'));
+        if (!isOpen) {
+            menu.classList.remove('ds_none');
+            toggleBtn.setAttribute('aria-expanded', 'true');
+        }
+    };
+
     if (role === 'assistant') {
         const copyBtn = document.createElement('button');
         copyBtn.type = 'button';
@@ -262,7 +284,7 @@ function createMessageActionBar(msgIndex, role, msgObj) {
         fullEditBtn.title = 'Open full chat editor';
         fullEditBtn.onclick = () => window.open('experiments/chat_editing?chat_id=' + encodeURIComponent(chat_id), '_blank', 'noopener');
 
-        bar.append(copyBtn, regenBtn, editBtn, forkBtn, delBtn, infoBtn, fullEditBtn);
+        menu.append(copyBtn, regenBtn, editBtn, forkBtn, delBtn, infoBtn, fullEditBtn);
     } else {
         const editBtn = document.createElement('button');
         editBtn.type = 'button';
@@ -282,11 +304,19 @@ function createMessageActionBar(msgIndex, role, msgObj) {
         delBtn.textContent = 'Delete';
         delBtn.onclick = () => deleteMessageAt(msgIndex);
 
-        bar.append(editBtn, forkBtn, delBtn);
+        menu.append(editBtn, forkBtn, delBtn);
     }
 
+    bar.append(menu, toggleBtn);
     return bar;
 }
+
+document.addEventListener('click', (e) => {
+    if (!e.target.closest?.('.btn-ft-group')) {
+        document.querySelectorAll('.msg_actions_menu').forEach(m => m.classList.add('ds_none'));
+        document.querySelectorAll('.msg_actions_toggle').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    }
+});
 
 function attachMessageActions(div, msgIndex, role, msgObj) {
     if (!div) return;
