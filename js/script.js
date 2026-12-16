@@ -565,14 +565,17 @@ async function saveLocalHistory() {
             conversations.last_interact = Date.now();
             conversations.model = model || conversations.model;
             conversations.platform = chosen_platform || conversations.platform;
-            await OrionDB.saveChat(conversations);
+            await Promise.race([
+                OrionDB.saveChat(conversations),
+                delay(1500)
+            ]);
         } catch (e) {
             console.error('Failed saving chat:', e);
             addWarning('Could not save chat history to browser storage.', false);
         }
     }
     save_history = true;
-    await loadOldChatTopics();
+    loadOldChatTopics().catch(err => console.error('Failed loading topics:', err));
 }
 
 async function removeChat(div, id, force = false) {
@@ -870,19 +873,30 @@ function updateBusyControls(isBusy) {
 document.getElementById('stop_gen')?.addEventListener('click', () => {
     if (currentAbortController) {
         currentAbortController.abort();
+    } else {
+        toggleAiGenAnimation(false);
+        enableChat();
     }
 });
 
-function chat() {
+async function chat() {
     userScrolledUp = false;
     toggleAiGenAnimation(true);
     updateBusyControls(true);
-    changeUserInputIfNeeded().then(() => {
+    try {
+        await changeUserInputIfNeeded();
         if (chosen_platform === 'google') {
-            return geminiChat();
+            return await geminiChat();
         }
-        return streamChat();
-    });
+        return await streamChat();
+    } catch (err) {
+        console.error('Chat execution error:', err);
+        addWarning('Error: ' + OrionSecurity.escapeHtml(err?.message || String(err)), false, 'fail_dialog');
+        currentAbortController = null;
+        toggleAiGenAnimation(false);
+        enableChat();
+        return false;
+    }
 }
 
 async function removeLastMessage(from_user = true) {
@@ -1058,6 +1072,24 @@ async function startChat() {
 
     const input_text = chat_textarea.value;
     if (input_text.trim().length > 0 || base64String) {
+        if (chosen_platform && PLATFORM_DATA[chosen_platform]) {
+            endpoint = PLATFORM_DATA[chosen_platform].endpoint || endpoint;
+        }
+        if (!api_key && chosen_platform) {
+            api_key = localStorage.getItem(`${chosen_platform}.api_key`) || '';
+        }
+
+        if (!chosen_platform || !PLATFORM_DATA[chosen_platform] || !model || !endpoint) {
+            addWarning('Please choose a provider and model before sending.', true, 'fail_dialog');
+            setOptions();
+            return false;
+        }
+        if (!api_key && chosen_platform !== 'ollama' && !PLATFORM_DATA[chosen_platform]?.isCustom) {
+            addWarning('Please enter your API key for ' + OrionSecurity.escapeHtml(PLATFORM_DATA[chosen_platform].name) + '.', true, 'fail_dialog');
+            setApiKeyDialog();
+            return false;
+        }
+
         const finalInput = input_text.trim() ? input_text : '[Attachment]';
         toggleAiGenAnimation(true);
         chat_textarea.value = '';
@@ -1065,8 +1097,24 @@ async function startChat() {
         document.getElementById('command_suggestions')?.classList.add('ds_none');
         disableChat();
         updateBusyControls(true);
-        await addConversation('user', finalInput);
-        chat();
+        try {
+            const added = await addConversation('user', finalInput);
+            if (!added) {
+                toggleAiGenAnimation(false);
+                enableChat();
+                return false;
+            }
+            if (chosen_platform && model) {
+                recordModelUsage(chosen_platform, model, 1);
+            }
+            await chat();
+        } catch (err) {
+            console.error('Send error:', err);
+            addWarning('Error sending message: ' + OrionSecurity.escapeHtml(err?.message || String(err)), false, 'fail_dialog');
+            currentAbortController = null;
+            toggleAiGenAnimation(false);
+            enableChat();
+        }
     }
 }
 
@@ -1275,61 +1323,73 @@ async function geminiChat(fileUri = '', with_stream = true, the_data = '') {
         last_user_input = '';
     }
 
-    if (base64String) {
-        const uploadedUri = await geminiUploadImage();
-        if (uploadedUri) {
-            const uploadedMime = mimeType;
+    let data;
+    let geminiModel;
+    let shouldStream;
+
+    try {
+        if (base64String) {
+            const uploadedUri = await geminiUploadImage();
+            if (uploadedUri) {
+                const uploadedMime = mimeType;
+                base64String = '';
+                mimeType = '';
+                attachedFileName = '';
+                attachedFileSize = 0;
+                updateAttachmentPreview();
+                return geminiChat(uploadedUri, with_stream, the_data, uploadedMime);
+            }
             base64String = '';
             mimeType = '';
-            attachedFileName = '';
-            attachedFileSize = 0;
             updateAttachmentPreview();
-            return geminiChat(uploadedUri, with_stream, the_data, uploadedMime);
         }
-        base64String = '';
+
+        const activeMime = arguments[3] || mimeType;
         mimeType = '';
+        attachedFileName = '';
+        attachedFileSize = 0;
         updateAttachmentPreview();
+
+        addFileToPrompt();
+
+        const cmdPrompt = commandManager(last_user_input);
+        const toolName = whichTool(last_user_input);
+        const needsTool = allowToolUse && needToolUse(last_user_input);
+
+        if (toolName === 'pic' || toolName === 'imagine') {
+            save_history = false;
+        }
+
+        if (last_user_input.match(/^fs:/i) && !file_search_store_id) {
+            addWarning('File Search is not configured!', false);
+        }
+
+        const built = OrionProviders.buildGeminiPayload({
+            model,
+            messages: conversations.messages,
+            systemPrompt: getSystemPrompt(),
+            fileUri,
+            mimeType: activeMime,
+            fileSearchStoreId: file_search_store_id,
+            lastUserInput: last_user_input,
+            cmdPrompt,
+            toolName,
+            needsTool,
+            toolsList: tools_list,
+            genParams: OrionProviders.getGenerationParams(),
+            stripCommandFn: stripCommand
+        });
+
+        data = the_data || built.data;
+        geminiModel = built.geminiModel;
+        shouldStream = with_stream && built.withStream;
+    } catch (prepErr) {
+        console.error('Gemini request preparation error:', prepErr);
+        addWarning('Error: ' + OrionSecurity.escapeHtml(prepErr?.message || String(prepErr)), false, 'fail_dialog');
+        toggleAiGenAnimation(false);
+        enableChat();
+        return false;
     }
-
-    const activeMime = arguments[3] || mimeType;
-    mimeType = '';
-    attachedFileName = '';
-    attachedFileSize = 0;
-    updateAttachmentPreview();
-
-    addFileToPrompt();
-
-    const cmdPrompt = commandManager(last_user_input);
-    const toolName = whichTool(last_user_input);
-    const needsTool = allowToolUse && needToolUse(last_user_input);
-
-    if (toolName === 'pic' || toolName === 'imagine') {
-        save_history = false;
-    }
-
-    if (last_user_input.match(/^fs:/i) && !file_search_store_id) {
-        addWarning('File Search is not configured!', false);
-    }
-
-    const built = OrionProviders.buildGeminiPayload({
-        model,
-        messages: conversations.messages,
-        systemPrompt: getSystemPrompt(),
-        fileUri,
-        mimeType: activeMime,
-        fileSearchStoreId: file_search_store_id,
-        lastUserInput: last_user_input,
-        cmdPrompt,
-        toolName,
-        needsTool,
-        toolsList: tools_list,
-        genParams: OrionProviders.getGenerationParams(),
-        stripCommandFn: stripCommand
-    });
-
-    const data = the_data || built.data;
-    const geminiModel = built.geminiModel;
-    const shouldStream = with_stream && built.withStream;
 
     if (shouldStream) {
         return geminiStreamChat(data);
@@ -1516,50 +1576,13 @@ async function streamChat(can_use_tools = true) {
         return false;
     }
 
-    addFileToPrompt();
-    last_user_input = conversations.messages[conversations.messages.length - 1]?.content || '';
-    const cmdPrompt = commandManager(last_user_input);
-    const toolName = whichTool(last_user_input);
-    const needsTool = can_use_tools && needToolUse(last_user_input);
-
-    const attachmentObj = base64String ? { base64String, mimeType } : null;
-    if (attachmentObj && !mimeType.startsWith('image/') && !(chosen_platform === 'anthropic' && mimeType === 'application/pdf')) {
-        addWarning(`Provider "${PLATFORM_DATA[chosen_platform]?.name || chosen_platform}" may not support binary ${mimeType} uploads directly.`, true);
-    }
-
-    const { data, activeTool } = OrionProviders.buildStreamPayload({
-        platformId: chosen_platform,
-        model,
-        messages: conversations.messages,
-        systemPrompt: getSystemPrompt(),
-        attachment: attachmentObj,
-        lastUserInput: last_user_input,
-        cmdPrompt,
-        allowToolUse: can_use_tools,
-        needsTool,
-        toolName,
-        toolsList: tools_list,
-        genParams: OrionProviders.getGenerationParams(),
-        stripCommandFn: stripCommand
-    });
-
-    base64String = '';
-    mimeType = '';
-    attachedFileName = '';
-    attachedFileSize = 0;
-    updateAttachmentPreview();
-
-    const headers = OrionProviders.buildHeaders(chosen_platform, api_key);
-    endpoint = getEndpoint();
-    currentAbortController = new AbortController();
-
     let botMessageDiv = null;
     let firstResponse = true;
     let rafPending = false;
     let rafId = null;
     let streamEnded = false;
     let awaitingTool = false;
-    const parser = new OrionProviders.SSEStreamParser(chosen_platform);
+    let parser = new OrionProviders.SSEStreamParser(chosen_platform);
 
     function renderPartial(force = false) {
         rafPending = false;
@@ -1574,6 +1597,46 @@ async function streamChat(can_use_tools = true) {
     }
 
     try {
+        addFileToPrompt();
+        last_user_input = conversations.messages[conversations.messages.length - 1]?.content || '';
+        const cmdPrompt = commandManager(last_user_input);
+        const toolName = whichTool(last_user_input);
+        const needsTool = can_use_tools && needToolUse(last_user_input);
+
+        const attachmentObj = base64String ? { base64String, mimeType } : null;
+        if (attachmentObj && !mimeType.startsWith('image/') && !(chosen_platform === 'anthropic' && mimeType === 'application/pdf')) {
+            addWarning(`Provider "${PLATFORM_DATA[chosen_platform]?.name || chosen_platform}" may not support binary ${mimeType} uploads directly.`, true);
+        }
+
+        const { data, activeTool } = OrionProviders.buildStreamPayload({
+            platformId: chosen_platform,
+            model,
+            messages: conversations.messages,
+            systemPrompt: getSystemPrompt(),
+            attachment: attachmentObj,
+            lastUserInput: last_user_input,
+            cmdPrompt,
+            allowToolUse: can_use_tools,
+            needsTool,
+            toolName,
+            toolsList: tools_list,
+            genParams: OrionProviders.getGenerationParams(),
+            stripCommandFn: stripCommand
+        });
+
+        base64String = '';
+        mimeType = '';
+        attachedFileName = '';
+        attachedFileSize = 0;
+        updateAttachmentPreview();
+
+        const headers = OrionProviders.buildHeaders(chosen_platform, api_key);
+        endpoint = getEndpoint() || endpoint;
+        if (!endpoint) {
+            throw new Error('Provider chat endpoint is not configured.');
+        }
+        currentAbortController = new AbortController();
+
         const response = await fetch(endpoint, {
             method: 'POST',
             headers,
@@ -1794,14 +1857,14 @@ async function geminiUploadImage() {
         }
     }
 
-    const baseUrl = 'https://generativelanguage.googleapis.com';
-    const parsedMime = base64String.substring(base64String.indexOf(':') + 1, base64String.indexOf(';'));
-    const byteChars = atob(base64String.split(',')[1]);
-    const byteArray = new Uint8Array(byteChars.length);
-    for (let i = 0; i < byteChars.length; i++) byteArray[i] = byteChars.charCodeAt(i);
-    const imgBlob = new Blob([byteArray], { type: parsedMime });
-
     try {
+        const baseUrl = 'https://generativelanguage.googleapis.com';
+        const parsedMime = base64String.substring(base64String.indexOf(':') + 1, base64String.indexOf(';'));
+        const byteChars = atob(base64String.split(',')[1]);
+        const byteArray = new Uint8Array(byteChars.length);
+        for (let i = 0; i < byteChars.length; i++) byteArray[i] = byteChars.charCodeAt(i);
+        const imgBlob = new Blob([byteArray], { type: parsedMime });
+
         const startRes = await fetch(`${baseUrl}/upload/v1beta/files?key=${encodeURIComponent(api_key)}`, {
             method: 'POST',
             headers: {
@@ -1860,10 +1923,12 @@ function setApiKey() {
     const el = document.querySelector('#set_api_key');
     if (el) {
         api_key = el.value.trim();
-        if (api_key.length > 5) {
+        if (api_key.length > 0) {
             localStorage.setItem(`${chosen_platform}.api_key`, api_key);
             closeDialogs();
             createDialog('Saved with success!', 4);
+        } else {
+            addWarning('Please enter a valid API key.', true, 'fail_dialog');
         }
     }
 }
@@ -1873,7 +1938,7 @@ function setApiKeyDialog() {
     const cnt = `
         <div>Enter your API key for <strong>${OrionSecurity.escapeHtml(platformName)}</strong>!</div>
         <div class="pwd_wrap">
-            <input id="set_api_key" type="password" name="api_key" autocomplete="off" placeholder="Your API key">
+            <input id="set_api_key" type="text" class="masked_secret" data-secret-mask="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Your API key">
             <button type="button" class="toggle_pwd_btn" onclick="togglePasswordField('set_api_key', this)">Show</button>
         </div>
         <button type="button" onclick="setApiKey()">Save</button>
@@ -1884,6 +1949,16 @@ function setApiKeyDialog() {
 function togglePasswordField(inputIdOrEl, btn) {
     const el = typeof inputIdOrEl === 'string' ? document.getElementById(inputIdOrEl) : inputIdOrEl;
     if (!el) return;
+    if (el.dataset.secretMask === '1') {
+        if (el.classList.contains('masked_secret')) {
+            el.classList.remove('masked_secret');
+            if (btn) btn.textContent = 'Hide';
+        } else {
+            el.classList.add('masked_secret');
+            if (btn) btn.textContent = 'Show';
+        }
+        return;
+    }
     if (el.type === 'password') {
         el.type = 'text';
         if (btn) btn.textContent = 'Hide';
@@ -1925,28 +2000,159 @@ function saveRagEndpoint() {
     closeDialogs();
 }
 
+const MODEL_USAGE_STORAGE_KEY = 'model_usage_counts';
+
+function getModelUsageMap() {
+    try {
+        const raw = localStorage.getItem(MODEL_USAGE_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+function saveModelUsageMap(map) {
+    try {
+        localStorage.setItem(MODEL_USAGE_STORAGE_KEY, JSON.stringify(map));
+    } catch {
+        // ignore storage quota errors
+    }
+}
+
+function makeModelUsageKey(platformId, modelId) {
+    return `${platformId}::${modelId}`;
+}
+
+function recordModelUsage(platformId, modelId, weight = 1) {
+    if (!platformId || !modelId) return;
+    const map = getModelUsageMap();
+    const key = makeModelUsageKey(platformId, modelId);
+    const prev = map[key] || { platform: platformId, model: modelId, count: 0, lastUsed: 0 };
+    map[key] = {
+        platform: platformId,
+        model: modelId,
+        count: (Number(prev.count) || 0) + weight,
+        lastUsed: Date.now()
+    };
+    saveModelUsageMap(map);
+}
+
+function getModelUsageEntry(platformId, modelId) {
+    const map = getModelUsageMap();
+    const entry = map[makeModelUsageKey(platformId, modelId)];
+    if (!entry) return { count: 0, lastUsed: 0 };
+    return {
+        count: Number(entry.count) || 0,
+        lastUsed: Number(entry.lastUsed) || 0
+    };
+}
+
+async function seedModelUsageFromHistory() {
+    if (localStorage.getItem(MODEL_USAGE_STORAGE_KEY) !== null) return;
+    try {
+        const summaries = await OrionDB.listChatSummaries();
+        const map = {};
+        for (const chat of summaries) {
+            if (!chat.platform || !chat.model) continue;
+            const key = makeModelUsageKey(chat.platform, chat.model);
+            const weight = Math.max(1, Number(chat.messageCount) || 1);
+            if (!map[key]) {
+                map[key] = {
+                    platform: chat.platform,
+                    model: chat.model,
+                    count: 0,
+                    lastUsed: Number(chat.last_interact) || 0
+                };
+            }
+            map[key].count += weight;
+            if ((Number(chat.last_interact) || 0) > map[key].lastUsed) {
+                map[key].lastUsed = Number(chat.last_interact) || 0;
+            }
+        }
+        saveModelUsageMap(map);
+    } catch {
+        // ignore
+    }
+}
+
+function getMostUsedAvailableModels(limit = 8) {
+    const map = getModelUsageMap();
+    const available = [];
+    for (const entry of Object.values(map)) {
+        if (!entry || !entry.platform || !entry.model) continue;
+        const pdata = PLATFORM_DATA[entry.platform];
+        if (!pdata || !Array.isArray(pdata.models)) continue;
+        if (!pdata.models.includes(entry.model)) continue;
+        if ((Number(entry.count) || 0) <= 0) continue;
+        available.push({
+            platform: entry.platform,
+            model: entry.model,
+            providerName: pdata.name || entry.platform,
+            count: Number(entry.count) || 0,
+            lastUsed: Number(entry.lastUsed) || 0
+        });
+    }
+    available.sort((a, b) => {
+        if (b.count !== a.count) return b.count - a.count;
+        return b.lastUsed - a.lastUsed;
+    });
+    return available.slice(0, limit);
+}
+
+function sortModelsForProvider(platformId, models) {
+    const list = Array.isArray(models) ? [...models] : [];
+    const map = getModelUsageMap();
+    const withIndex = list.map((m, idx) => {
+        const entry = map[makeModelUsageKey(platformId, m)];
+        return {
+            model: m,
+            idx,
+            count: Number(entry?.count) || 0,
+            lastUsed: Number(entry?.lastUsed) || 0
+        };
+    });
+    withIndex.sort((a, b) => {
+        if ((a.count > 0) !== (b.count > 0)) return a.count > 0 ? -1 : 1;
+        if (b.count !== a.count) return b.count - a.count;
+        if (b.lastUsed !== a.lastUsed) return b.lastUsed - a.lastUsed;
+        return a.idx - b.idx;
+    });
+    return withIndex.map(x => x.model);
+}
+
+function getSelectedPickerModel() {
+    const p = document.getElementById('selected_platform_input')?.value?.trim() || '';
+    const m = document.getElementById('selected_model_input')?.value?.trim() || '';
+    return { platform: p, model: m };
+}
+
 function renderPlatformSelectHtml() {
     const esc = OrionSecurity.escapeHtml;
     const escAttr = OrionSecurity.escapeAttr;
-    let html = '<select name="platform"><option disabled="disabled" value="">Select</option>';
-    let anySelected = false;
+    const hasCurrent = Boolean(chosen_platform && model && PLATFORM_DATA[chosen_platform]);
+    const initPlatform = hasCurrent ? chosen_platform : '';
+    const initModel = hasCurrent ? model : '';
+    const triggerLabel = hasCurrent
+        ? `${PLATFORM_DATA[chosen_platform]?.name || chosen_platform} · ${model}`
+        : 'Select a provider & model';
 
-    Object.keys(PLATFORM_DATA).forEach(platform => {
-        const listModels = PLATFORM_DATA[platform].models || [];
-        const pName = PLATFORM_DATA[platform].name;
-        html += `<optgroup label="${escAttr(pName)}">`;
-        listModels.forEach(modelName => {
-            const isSelected = platform === chosen_platform && modelName === model;
-            if (isSelected) anySelected = true;
-            html += `<option ${isSelected ? 'selected="selected"' : ''} data-platform="${escAttr(platform)}" value="${escAttr(modelName)}">${esc(modelName)}</option>`;
-        });
-        html += '</optgroup>';
-    });
-    if (!anySelected) {
-        html = html.replace('<option disabled="disabled" value="">', '<option disabled="disabled" selected="selected" value="">');
-    }
-    html += '</select>';
-    return html;
+    return `
+        <div id="model_picker" class="model_picker">
+            <input type="hidden" id="selected_platform_input" value="${escAttr(initPlatform)}">
+            <input type="hidden" id="selected_model_input" value="${escAttr(initModel)}">
+            <div class="model_select_row">
+                <button type="button" id="model_picker_trigger" class="model_picker_trigger" aria-expanded="false">
+                    <span class="model_picker_trigger_text">${esc(triggerLabel)}</span>
+                    <span class="model_picker_caret">▾</span>
+                </button>
+                <button type="button" id="fetch_models_btn" class="more_opt_btn" title="Fetch live models from selected provider">↻ Fetch</button>
+            </div>
+            <div id="model_picker_panel" class="model_picker_panel ds_none">
+                <input type="text" id="model_picker_search" class="model_picker_search" placeholder="Search model or provider..." autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other">
+                <div id="model_picker_list" class="model_picker_list"></div>
+            </div>
+        </div>`;
 }
 
 function setOptions() {
@@ -1965,35 +2171,31 @@ function setOptions() {
         promptsOptions += '</select>';
     }
 
-    let platformInfo = '';
-    if (chosen_platform) {
-        const pName = PLATFORM_DATA[chosen_platform]?.name || chosen_platform;
-        platformInfo = `<p class="platform_info">Active: <b>${esc(model)}</b> from <b>${esc(pName)}</b></p>`;
-    }
+    const pNameActive = chosen_platform ? (PLATFORM_DATA[chosen_platform]?.name || chosen_platform) : '';
+    const platformInfo = chosen_platform && model
+        ? `<p class="platform_info">Active: <b>${esc(model)}</b> from <b>${esc(pNameActive)}</b></p>`
+        : `<p class="platform_info">No active model selected yet.</p>`;
 
     const cnt = `
         <div>
             <p>Choose a Model</p>
-            <div class="model_select_row">
-                ${renderPlatformSelectHtml()}
-                <button type="button" id="fetch_models_btn" class="more_opt_btn" title="Fetch live models from provider">↻ Fetch</button>
-            </div>
+            ${renderPlatformSelectHtml()}
             <div class="pwd_wrap">
-                <input id="opt_api_key" type="password" name="api_key" autocomplete="off" placeholder="API Key (if not defined yet)">
+                <input id="opt_api_key" type="text" class="masked_secret" data-secret-mask="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="API Key (if not defined yet)">
                 <button type="button" class="toggle_pwd_btn" onclick="togglePasswordField('opt_api_key', this)">Show</button>
             </div>
-            <button type="button" onclick="saveModel()" class="save_model">Save Model</button>
+            <button type="button" id="save_api_key_btn" class="save_model">Save API Key</button>
+            ${platformInfo}
         </div>
         <hr>
         <div>
             <strong>System Prompt</strong> <small>(supports <code>{{date}}</code> &amp; <code>{{lang}}</code>)</small>
             ${promptsOptions}
-            <input id="prompt_name" type="text" name="prompt_name" placeholder="Name your prompt">
+            <input id="prompt_name" type="text" name="prompt_name" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Name your prompt">
             <textarea class="system_prompt" placeholder="(Optional) How the AI should respond?">${esc(systemPrompt)}</textarea>
             <button type="button" onclick="savePrompt()" class="save_prompt">Save Prompt</button>
             <button type="button" id="delete_prompt">Delete Prompt</button>
             <br>
-            ${platformInfo}
             <div class="options_btn_grid">
                 <button type="button" class="more_opt_btn" onclick="addModelsOptions()">Add Models</button>
                 <button type="button" class="more_opt_btn" onclick="openGenerationParamsDialog()">Parameters</button>
@@ -2007,30 +2209,356 @@ function setOptions() {
 
     createDialog(cnt, 0, 'optionsDialog');
 
-    const fetchBtn = document.getElementById('fetch_models_btn');
-    if (fetchBtn) {
-        fetchBtn.onclick = async () => {
-            const sl = document.querySelector('select[name=platform]');
-            const selectedOpt = sl?.options[sl.selectedIndex];
-            const targetPlatform = selectedOpt?.getAttribute('data-platform') || chosen_platform;
-            const enteredKey = document.querySelector('#opt_api_key')?.value.trim();
-            if (!targetPlatform) {
-                addWarning('Select a provider/model first, or pick a provider in Custom/Add Models.', true, 'fail_dialog');
-                return;
+    const pickerTrigger = document.getElementById('model_picker_trigger');
+    const pickerPanel = document.getElementById('model_picker_panel');
+    const pickerSearch = document.getElementById('model_picker_search');
+    const pickerList = document.getElementById('model_picker_list');
+    const hiddenPlatform = document.getElementById('selected_platform_input');
+    const hiddenModel = document.getElementById('selected_model_input');
+    const apiKeyInput = document.getElementById('opt_api_key');
+
+    let expandedPlatform = null;
+    let focusedPlatform = hiddenPlatform?.value || chosen_platform || '';
+    const transientFetchedModels = {};
+    const transientFetchedDates = {};
+
+    function updateApiKeyPlaceholder(platformId) {
+        if (!apiKeyInput) return;
+        if (!platformId) {
+            apiKeyInput.placeholder = 'API Key (if not defined yet)';
+            return;
+        }
+        const pName = PLATFORM_DATA[platformId]?.name || platformId;
+        if (platformId === 'ollama') {
+            apiKeyInput.placeholder = 'API Key (not required for local Ollama)';
+            return;
+        }
+        const savedKey = localStorage.getItem(`${platformId}.api_key`);
+        apiKeyInput.placeholder = savedKey
+            ? `API Key for ${pName} (saved — enter new to replace)`
+            : `API Key for ${pName}`;
+    }
+
+    function updateFetchButtonHint() {
+        const btn = document.getElementById('fetch_models_btn');
+        if (!btn) return;
+        const target = expandedPlatform || focusedPlatform || chosen_platform;
+        const pName = target ? (PLATFORM_DATA[target]?.name || target) : '';
+        btn.title = pName ? `Fetch live models from ${pName}` : 'Select a provider first to fetch models';
+    }
+
+    function setPanelOpen(open) {
+        if (!pickerPanel || !pickerTrigger) return;
+        pickerPanel.classList.toggle('ds_none', !open);
+        pickerTrigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+        const caret = pickerTrigger.querySelector('.model_picker_caret');
+        if (caret) caret.textContent = open ? '▴' : '▾';
+        if (open) {
+            renderPickerItems();
+        }
+    }
+
+    function selectModelFromPicker(platformId, modelId) {
+        if (!hiddenPlatform || !hiddenModel || !pickerTrigger) return;
+        hiddenPlatform.value = platformId;
+        hiddenModel.value = modelId;
+        focusedPlatform = platformId;
+        const pName = PLATFORM_DATA[platformId]?.name || platformId;
+        const txtEl = pickerTrigger.querySelector('.model_picker_trigger_text');
+        if (txtEl) txtEl.textContent = `${pName} · ${modelId}`;
+        saveModel({ auto: true });
+        updateApiKeyPlaceholder(platformId);
+        updateFetchButtonHint();
+        setPanelOpen(false);
+    }
+
+    function createModelRowButton(platformId, modelId, options = {}) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'model_option_item';
+        const isSelected = hiddenPlatform?.value === platformId && hiddenModel?.value === modelId;
+        if (isSelected) btn.classList.add('selected');
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'model_option_name';
+        nameSpan.textContent = modelId;
+        btn.appendChild(nameSpan);
+
+        if (options.showProvider) {
+            const badge = document.createElement('span');
+            badge.className = 'model_provider_pill';
+            badge.textContent = options.providerName || platformId;
+            btn.appendChild(badge);
+        } else if (options.createdMs > 0) {
+            const isoDate = new Date(options.createdMs).toISOString().slice(0, 10);
+            const dateBadge = document.createElement('span');
+            dateBadge.className = 'model_date_pill';
+            dateBadge.title = `Created: ${isoDate}`;
+            dateBadge.textContent = isoDate;
+            btn.appendChild(dateBadge);
+        } else if (options.usageCount > 0) {
+            const usedBadge = document.createElement('span');
+            usedBadge.className = 'model_used_pill';
+            usedBadge.title = `Used ${options.usageCount} time(s)`;
+            usedBadge.textContent = '★';
+            btn.appendChild(usedBadge);
+        }
+
+        btn.onclick = () => selectModelFromPicker(platformId, modelId);
+        return btn;
+    }
+
+    function renderPickerItems() {
+        if (!pickerList) return;
+        pickerList.innerHTML = '';
+        const query = (pickerSearch?.value || '').trim().toLowerCase();
+
+        // 1. Most Used available models at the top
+        const mostUsed = getMostUsedAvailableModels(8).filter(item => {
+            if (!query) return true;
+            return item.model.toLowerCase().includes(query) || item.providerName.toLowerCase().includes(query);
+        });
+
+        if (mostUsed.length > 0) {
+            const secTitle = document.createElement('div');
+            secTitle.className = 'model_picker_section_title';
+            secTitle.textContent = '★ Most Used';
+            pickerList.appendChild(secTitle);
+
+            const mostUsedWrap = document.createElement('div');
+            mostUsedWrap.className = 'most_used_models_list';
+            for (const item of mostUsed) {
+                mostUsedWrap.appendChild(createModelRowButton(item.platform, item.model, {
+                    showProvider: true,
+                    providerName: item.providerName,
+                    usageCount: item.count
+                }));
             }
-            fetchBtn.disabled = true;
-            fetchBtn.textContent = '...';
-            try {
-                const list = await OrionProviders.fetchProviderModels(targetPlatform, enteredKey);
-                addWarning(`Loaded ${list.length} models for ${PLATFORM_DATA[targetPlatform].name}!`, true, 'success_dialog');
-                setOptions();
-            } catch (err) {
-                addWarning('Fetch models failed: ' + esc(err.message), false, 'fail_dialog');
-            } finally {
-                fetchBtn.disabled = false;
-                fetchBtn.textContent = '↻ Fetch';
+            pickerList.appendChild(mostUsedWrap);
+        }
+
+        // 2. Providers (collapsed by default; click a provider to expand its models)
+        const provTitle = document.createElement('div');
+        provTitle.className = 'model_picker_section_title';
+        provTitle.textContent = 'Providers';
+        pickerList.appendChild(provTitle);
+
+        let renderedProviders = 0;
+        for (const [pid, pdata] of Object.entries(PLATFORM_DATA)) {
+            const pName = pdata.name || pid;
+            const savedModels = sortModelsForProvider(pid, pdata.models || []);
+            const rawTransient = Array.isArray(transientFetchedModels[pid]) ? transientFetchedModels[pid] : [];
+            const fetchedOnlyModels = rawTransient.filter(m => !savedModels.includes(m));
+
+            const providerMatchesQuery = !query || pName.toLowerCase().includes(query) || pid.toLowerCase().includes(query);
+            const matchingSaved = query
+                ? (providerMatchesQuery ? savedModels : savedModels.filter(m => m.toLowerCase().includes(query)))
+                : savedModels;
+            const matchingFetched = query
+                ? (providerMatchesQuery ? fetchedOnlyModels : fetchedOnlyModels.filter(m => m.toLowerCase().includes(query)))
+                : fetchedOnlyModels;
+            const totalMatching = matchingSaved.length + matchingFetched.length;
+
+            if (query && !providerMatchesQuery && totalMatching === 0) {
+                continue;
+            }
+            renderedProviders++;
+
+            const hasAnyModelMatch = savedModels.some(m => m.toLowerCase().includes(query))
+                || fetchedOnlyModels.some(m => m.toLowerCase().includes(query));
+            const isExpanded = query
+                ? (totalMatching > 0 && (expandedPlatform === pid || !providerMatchesQuery || hasAnyModelMatch))
+                : expandedPlatform === pid;
+
+            const group = document.createElement('div');
+            group.className = 'provider_group' + (isExpanded ? ' expanded' : '');
+
+            const headerBtn = document.createElement('button');
+            headerBtn.type = 'button';
+            headerBtn.className = 'provider_group_header';
+            if (focusedPlatform === pid || hiddenPlatform?.value === pid) {
+                headerBtn.classList.add('active_provider');
+            }
+
+            const arrow = document.createElement('span');
+            arrow.className = 'provider_arrow';
+            arrow.textContent = isExpanded ? '▾' : '▸';
+
+            const label = document.createElement('span');
+            label.className = 'provider_name';
+            label.textContent = pName;
+
+            const countBadge = document.createElement('span');
+            countBadge.className = 'provider_count_badge';
+            countBadge.textContent = matchingFetched.length > 0
+                ? `${matchingSaved.length} + ${matchingFetched.length}`
+                : String(matchingSaved.length);
+
+            headerBtn.append(arrow, label, countBadge);
+            headerBtn.onclick = () => {
+                expandedPlatform = expandedPlatform === pid ? null : pid;
+                focusedPlatform = pid;
+                updateApiKeyPlaceholder(pid);
+                updateFetchButtonHint();
+                renderPickerItems();
+            };
+            group.appendChild(headerBtn);
+
+            if (isExpanded) {
+                const modelsWrap = document.createElement('div');
+                modelsWrap.className = 'provider_models_list';
+
+                if (totalMatching === 0) {
+                    const emptyRow = document.createElement('div');
+                    emptyRow.className = 'provider_empty_row';
+                    emptyRow.textContent = 'No models loaded.';
+                    if (pdata.get_models_endpoint) {
+                        const inlineFetch = document.createElement('button');
+                        inlineFetch.type = 'button';
+                        inlineFetch.className = 'inline_fetch_btn';
+                        inlineFetch.textContent = '↻ Fetch models';
+                        inlineFetch.onclick = () => triggerFetchForPlatform(pid, inlineFetch);
+                        emptyRow.appendChild(inlineFetch);
+                    }
+                    modelsWrap.appendChild(emptyRow);
+                } else {
+                    for (const m of matchingSaved) {
+                        const usage = getModelUsageEntry(pid, m);
+                        modelsWrap.appendChild(createModelRowButton(pid, m, { usageCount: usage.count }));
+                    }
+                    if (matchingFetched.length > 0) {
+                        const fetchedLabel = document.createElement('div');
+                        fetchedLabel.className = 'fetched_subsection_title';
+                        fetchedLabel.textContent = 'Fetched (select one to save)';
+                        modelsWrap.appendChild(fetchedLabel);
+                        for (const m of matchingFetched) {
+                            const createdMs = transientFetchedDates[pid]?.[m] || 0;
+                            modelsWrap.appendChild(createModelRowButton(pid, m, { usageCount: 0, createdMs }));
+                        }
+                    }
+                }
+                group.appendChild(modelsWrap);
+            }
+
+            pickerList.appendChild(group);
+        }
+
+        if (renderedProviders === 0 && mostUsed.length === 0) {
+            const noRes = document.createElement('div');
+            noRes.className = 'provider_empty_row';
+            noRes.textContent = 'No matching models found.';
+            pickerList.appendChild(noRes);
+        }
+    }
+
+    async function triggerFetchForPlatform(targetPlatform, btnEl) {
+        const enteredKey = document.querySelector('#opt_api_key')?.value.trim();
+        if (!targetPlatform) {
+            addWarning('Expand/select a provider first before fetching models.', true, 'fail_dialog');
+            return;
+        }
+        const origText = btnEl ? btnEl.textContent : '';
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.textContent = '...';
+        }
+        try {
+            const list = await OrionProviders.fetchProviderModels(targetPlatform, enteredKey, { textOnly: true });
+            transientFetchedModels[targetPlatform] = list;
+            transientFetchedDates[targetPlatform] = list.createdMap || {};
+            const filteredNote = list.filteredOutCount > 0 ? ` (${list.filteredOutCount} non-text filtered)` : '';
+            addWarning(`Found ${list.length} models for ${PLATFORM_DATA[targetPlatform].name}${filteredNote} — select one to save.`, true, 'success_dialog');
+            expandedPlatform = targetPlatform;
+            focusedPlatform = targetPlatform;
+            updateFetchButtonHint();
+            setPanelOpen(true);
+        } catch (err) {
+            addWarning('Fetch models failed: ' + esc(err.message), false, 'fail_dialog');
+        } finally {
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.textContent = origText || '↻ Fetch';
+            }
+        }
+    }
+
+    window._onModelSaved = () => {
+        for (const k of Object.keys(transientFetchedModels)) {
+            delete transientFetchedModels[k];
+        }
+        for (const k of Object.keys(transientFetchedDates)) {
+            delete transientFetchedDates[k];
+        }
+        if (document.getElementById('model_picker_panel') && !document.getElementById('model_picker_panel').classList.contains('ds_none')) {
+            renderPickerItems();
+        }
+    };
+
+    window._refreshModelPicker = () => {
+        if (document.getElementById('model_picker_panel') && !document.getElementById('model_picker_panel').classList.contains('ds_none')) {
+            renderPickerItems();
+        }
+    };
+
+    if (pickerTrigger) {
+        pickerTrigger.onclick = () => {
+            const isCurrentlyOpen = pickerPanel && !pickerPanel.classList.contains('ds_none');
+            setPanelOpen(!isCurrentlyOpen);
+            if (!isCurrentlyOpen && pickerSearch) {
+                setTimeout(() => pickerSearch.focus(), 30);
             }
         };
+    }
+
+    if (pickerSearch) {
+        pickerSearch.oninput = () => renderPickerItems();
+    }
+
+    const fetchBtn = document.getElementById('fetch_models_btn');
+    if (fetchBtn) {
+        fetchBtn.onclick = () => {
+            const targetPlatform = expandedPlatform || focusedPlatform || hiddenPlatform?.value || chosen_platform;
+            triggerFetchForPlatform(targetPlatform, fetchBtn);
+        };
+    }
+
+    const saveKeyBtn = document.getElementById('save_api_key_btn');
+    if (saveKeyBtn) {
+        saveKeyBtn.onclick = () => {
+            const targetPlatform = expandedPlatform || focusedPlatform || hiddenPlatform?.value || chosen_platform;
+            const enteredKey = apiKeyInput?.value.trim() || '';
+            if (!targetPlatform) {
+                addWarning('Select a provider first.', true, 'fail_dialog');
+                return;
+            }
+            if (!enteredKey) {
+                addWarning('Enter an API key to save.', true, 'fail_dialog');
+                return;
+            }
+            localStorage.setItem(`${targetPlatform}.api_key`, enteredKey);
+            if (targetPlatform === chosen_platform) {
+                api_key = enteredKey;
+            }
+            if (apiKeyInput) apiKeyInput.value = '';
+            updateApiKeyPlaceholder(targetPlatform);
+            const pName = PLATFORM_DATA[targetPlatform]?.name || targetPlatform;
+            addWarning(`API key saved for ${esc(pName)}!`, true, 'success_dialog');
+        };
+    }
+
+    if (apiKeyInput) {
+        apiKeyInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                saveKeyBtn?.click();
+            }
+        });
+    }
+
+    updateApiKeyPlaceholder(focusedPlatform);
+    updateFetchButtonHint();
+    if (!hiddenPlatform?.value || !hiddenModel?.value) {
+        setPanelOpen(true);
     }
 
     const sysPromptEl = document.querySelector('textarea.system_prompt');
@@ -2051,11 +2579,6 @@ function setOptions() {
                 promptNameEl.setAttribute('required', 'false');
             }
         };
-    }
-
-    const slPlatform = document.querySelector('select[name=platform]');
-    if (slPlatform) {
-        slPlatform.onchange = () => document.querySelector('.save_model')?.classList.add('animate');
     }
 
     const slPrompt = document.querySelector('select[name=prompt]');
@@ -2153,11 +2676,11 @@ function openCustomProvidersDialog() {
         <div class="custom_providers_dialog">
             <h3>Custom OpenAI-Compatible Providers</h3>
             <p>Connect LM Studio, vLLM, llama.cpp, or custom endpoints.</p>
-            <input id="cp_name" type="text" placeholder="Display Name (e.g. LM Studio)">
-            <input id="cp_endpoint" type="url" placeholder="Chat Endpoint (e.g. http://localhost:1234/v1/chat/completions)">
-            <input id="cp_models_ep" type="url" placeholder="(Optional) Models Endpoint (e.g. http://localhost:1234/v1/models)">
-            <input id="cp_default_model" type="text" placeholder="Default Model ID">
-            <input id="cp_api_key" type="password" autocomplete="off" placeholder="(Optional) API Key">
+            <input id="cp_name" type="text" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="Display Name (e.g. LM Studio)">
+            <input id="cp_endpoint" type="url" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="Chat Endpoint (e.g. http://localhost:1234/v1/chat/completions)">
+            <input id="cp_models_ep" type="url" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="(Optional) Models Endpoint (e.g. http://localhost:1234/v1/models)">
+            <input id="cp_default_model" type="text" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="Default Model ID">
+            <input id="cp_api_key" type="text" class="masked_secret" data-secret-mask="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="(Optional) API Key">
             <button type="button" id="cp_save_btn">Add Provider</button>
             ${listHtml}
         </div>`;
@@ -2274,10 +2797,10 @@ function moreOptions(show = 'all') {
             <option value="openai" ${ttsProvider === 'openai' ? 'selected' : ''}>OpenAI TTS (uses OpenAI key)</option>
         </select>
         <div class="pwd_wrap">
-            <input id="elabs_key_inp" type="password" name="elabs_api_key" autocomplete="off" placeholder="ElevenLabs API Key (if using ElevenLabs)">
+            <input id="elabs_key_inp" type="text" class="masked_secret" data-secret-mask="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="ElevenLabs API Key (if using ElevenLabs)">
             <button type="button" class="toggle_pwd_btn" onclick="togglePasswordField('elabs_key_inp', this)">Show</button>
         </div>
-        <input id="elabs_voice_inp" type="text" value="${escAttr(elabsVoice)}" placeholder="ElevenLabs Voice ID">
+        <input id="elabs_voice_inp" type="text" autocomplete="off" data-lpignore="true" data-form-type="other" value="${escAttr(elabsVoice)}" placeholder="ElevenLabs Voice ID">
         <select id="openai_voice_sel">
             ${['alloy', 'nova', 'shimmer', 'echo', 'onyx', 'fable'].map(v => `<option value="${v}" ${openaiVoice === v ? 'selected' : ''}>OpenAI Voice: ${v}</option>`).join('')}
         </select>
@@ -2297,10 +2820,10 @@ function moreOptions(show = 'all') {
         <p><b>RAG: Search With Google</b></p>
         <p>Enable Google <abbr title="Custom Search Engine">CSE</abbr> to let the AI search the web.</p>
         <div class="pwd_wrap">
-            <input type="password" id="cse_google_api_key" name="cse_google_api_key" autocomplete="off" placeholder="Google CSE API Key">
+            <input type="text" id="cse_google_api_key" class="masked_secret" data-secret-mask="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Google CSE API Key">
             <button type="button" class="toggle_pwd_btn" onclick="togglePasswordField('cse_google_api_key', this)">Show</button>
         </div>
-        <input type="text" id="cse_google_cx_id" name="cse_google_cx_id" placeholder="Google CX ID">
+        <input type="text" id="cse_google_cx_id" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="Google CX ID">
         <button type="button" onclick="enableGoogleCse()">Activate</button>`;
 
     const gCseStatus = isGoogleCseActive()
@@ -2436,6 +2959,7 @@ function addNewModel() {
     localStorage.setItem('endpoint', endpoint);
 
     OrionProviders.syncPlatformData();
+    recordModelUsage(provider, newModel, 1);
     updateChatPlaceholder();
     addWarning('New model added successfully!', true, 'success_dialog');
     addModelsOptions();
@@ -2489,20 +3013,16 @@ function savePrompt(close_dialog = true) {
         localStorage.removeItem('system_prompt');
     }
 
-    const slPlatform = document.querySelector('select[name=platform]');
-    const selectedOpt = slPlatform?.options[slPlatform.selectedIndex];
-    if (selectedOpt && selectedOpt.getAttribute('data-platform')) {
-        saveModel();
+    const picked = getSelectedPickerModel();
+    if (picked.platform && picked.model) {
+        saveModel({ silent: true });
     }
     if (close_dialog) closeDialogs();
 }
 
-function saveModel() {
+function saveModel(options = {}) {
     document.querySelector('.save_model')?.classList.remove('animate');
-    const slPlatform = document.querySelector('select[name=platform]');
-    const selectedOpt = slPlatform?.options[slPlatform.selectedIndex];
-    const selectedPlatform = selectedOpt?.getAttribute('data-platform');
-    const selectedModelVal = selectedOpt?.value?.trim();
+    const { platform: selectedPlatform, model: selectedModelVal } = getSelectedPickerModel();
 
     if (!selectedPlatform || !selectedModelVal) {
         addWarning('Please choose a valid model from the list.', true, 'fail_dialog');
@@ -2513,11 +3033,16 @@ function saveModel() {
     chosen_platform = selectedPlatform;
     localStorage.setItem('selected_model', model);
     localStorage.setItem('chosen_platform', chosen_platform);
+    OrionProviders.persistProviderModel(chosen_platform, model);
+    recordModelUsage(chosen_platform, model, 1);
+    window._onModelSaved?.();
 
-    const inputApiKey = document.querySelector('input[name=api_key]')?.value.trim();
+    const optKeyEl = document.querySelector('#opt_api_key');
+    const inputApiKey = optKeyEl?.value.trim();
     if (inputApiKey) {
         api_key = inputApiKey;
         localStorage.setItem(`${chosen_platform}.api_key`, api_key);
+        if (optKeyEl) optKeyEl.value = '';
     } else {
         api_key = localStorage.getItem(`${chosen_platform}.api_key`) || '';
     }
@@ -2533,9 +3058,11 @@ function saveModel() {
     const platformInfo = document.querySelector('.platform_info');
     if (platformInfo) {
         const pName = PLATFORM_DATA[chosen_platform]?.name || chosen_platform;
-        platformInfo.innerHTML = `Active: <b>${OrionSecurity.escapeHtml(model)}</b> from <b>${OrionSecurity.escapeHtml(pName)}</b>`;
+        platformInfo.innerHTML = `Active: <b>${OrionSecurity.escapeHtml(model)}</b> from <b>${OrionSecurity.escapeHtml(pName)}</b> <span class="saved_inline_badge">✓ Saved</span>`;
     }
-    createDialog('Saved with success!', 3);
+    if (!options.silent && !options.auto) {
+        createDialog('Saved with success!', 3);
+    }
     updateChatPlaceholder();
     return true;
 }
@@ -2572,19 +3099,20 @@ function getOllamaModels() {
         .then(r => r.json())
         .then(data => {
             const items = data.data || [];
-            const optgroup = document.querySelector('select[name=platform] [label=Ollama]');
+            const filterTextOnly = OrionProviders.isTextOnlyFilterEnabled();
+            let added = false;
             items.forEach(m => {
+                if (filterTextOnly && !OrionProviders.isTextGenerationModel(m.id, m, 'ollama')) {
+                    return;
+                }
                 if (!PLATFORM_DATA.ollama.models.includes(m.id)) {
                     PLATFORM_DATA.ollama.models.push(m.id);
-                    if (optgroup) {
-                        const opt = document.createElement('option');
-                        opt.setAttribute('data-platform', 'ollama');
-                        opt.value = m.id;
-                        opt.textContent = m.id;
-                        optgroup.append(opt);
-                    }
+                    added = true;
                 }
             });
+            if (added) {
+                window._refreshModelPicker?.();
+            }
         })
         .catch(() => {
             if (!is_mobile && Date.now() - startTime < 1200) {
@@ -2612,7 +3140,7 @@ function enableAudioFeature() {
     const ttsSel = document.getElementById('tts_provider_sel');
     if (ttsSel) localStorage.setItem('tts_provider', ttsSel.value);
 
-    const elabsKeyEl = document.querySelector('input[name=elabs_api_key]');
+    const elabsKeyEl = document.querySelector('#elabs_key_inp');
     if (elabsKeyEl && elabsKeyEl.value.trim().length > 5) {
         localStorage.setItem('elabs_api_key', elabsKeyEl.value.trim());
     }
@@ -3084,7 +3612,7 @@ function openCommandPalette() {
     closeDialogs();
     const html = `
         <div class="cmd_palette">
-            <input type="text" id="cmd_palette_input" placeholder="Type to switch model, apply prompt, or open chat..." autocomplete="off">
+            <input type="text" id="cmd_palette_input" placeholder="Type to switch model, apply prompt, or open chat..." autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other">
             <div id="cmd_palette_results" class="cmd_palette_results"></div>
         </div>`;
     createDialog(html, 0, 'optionsDialog cmd_palette_dialog');
@@ -3096,14 +3624,18 @@ function openCommandPalette() {
         const q = query.trim().toLowerCase();
         const items = [];
 
-        // Models
+        // Models (sorted by most used available first)
+        const modelItems = [];
         for (const [pid, pdata] of Object.entries(PLATFORM_DATA)) {
             for (const m of (pdata.models || [])) {
                 const label = `${pdata.name}: ${m}`;
                 if (!q || label.toLowerCase().includes(q)) {
-                    items.push({
+                    const usage = getModelUsageEntry(pid, m);
+                    modelItems.push({
                         type: 'Model',
                         label,
+                        usageCount: usage.count,
+                        lastUsed: usage.lastUsed,
                         action: () => {
                             chosen_platform = pid;
                             model = m;
@@ -3112,6 +3644,7 @@ function openCommandPalette() {
                             localStorage.setItem('chosen_platform', pid);
                             localStorage.setItem('selected_model', m);
                             localStorage.setItem('endpoint', endpoint);
+                            recordModelUsage(pid, m, 1);
                             updateChatPlaceholder();
                             closeDialogs();
                             addWarning(`Switched to ${OrionSecurity.escapeHtml(m)} (${OrionSecurity.escapeHtml(pdata.name)})`, true, 'success_dialog');
@@ -3120,6 +3653,11 @@ function openCommandPalette() {
                 }
             }
         }
+        modelItems.sort((a, b) => {
+            if (b.usageCount !== a.usageCount) return b.usageCount - a.usageCount;
+            return b.lastUsed - a.lastUsed;
+        });
+        items.push(...modelItems);
 
         // Chats
         const summaries = await OrionDB.listChatSummaries();
@@ -3382,6 +3920,7 @@ window.addEventListener('offline', () => {
     }
 
     await loadOldChatTopics();
+    await seedModelUsageFromHistory();
 
     const pageChatId = decodeURIComponent(document.URL.split('#')[1] || '').trim();
     if (pageChatId) {
@@ -3407,6 +3946,8 @@ window.addEventListener('offline', () => {
     loadPlugins();
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        navigator.serviceWorker.register('./sw.js')
+            .then(reg => reg.update().catch(() => {}))
+            .catch(() => {});
     }
 })();

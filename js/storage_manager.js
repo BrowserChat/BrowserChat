@@ -61,7 +61,7 @@
                 <h3>Export Settings &amp; Chats</h3>
                 <p>Export all conversations (IndexedDB) and settings/API keys.</p>
                 <label for="backup_passphrase">Optional encryption passphrase (AES-256-GCM):</label>
-                <input type="password" id="backup_passphrase" autocomplete="new-password" placeholder="Leave empty for plain JSON">
+                <input type="text" id="backup_passphrase" class="masked_secret" data-secret-mask="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Leave empty for plain JSON">
                 <div class="dialog_actions">
                     <button id="btn_export_encrypted" class="btn_primary">Export Backup</button>
                 </div>
@@ -130,7 +130,7 @@
                 <div class="backup_dialog">
                     <h3>Encrypted Backup Detected</h3>
                     <p>Enter your passphrase to decrypt this backup.</p>
-                    <input type="password" id="restore_passphrase" autocomplete="current-password" placeholder="Passphrase">
+                    <input type="text" id="restore_passphrase" class="masked_secret" data-secret-mask="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Passphrase">
                     <div id="restore_plugin_opt" style="display:none;margin:8px 0;">
                         <label><input type="checkbox" id="allow_plugins_cb"> Also import custom JavaScript plugins (only if you trust this file)</label>
                     </div>

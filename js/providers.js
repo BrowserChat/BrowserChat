@@ -104,6 +104,108 @@
         syncPlatformData();
     }
 
+    function isTextOnlyFilterEnabled() {
+        return true;
+    }
+
+    const NON_TEXT_MODEL_PATTERNS = [
+        // Speech, transcription, TTS, realtime audio, music
+        /(^|[\/_-])whisper([\/_.:-]|\d|$)/i,
+        /(^|[\/_-])(tts|stt|transcribe|transcription)([\/_.:-]|\d|$)/i,
+        /(^|[\/_-])(realtime|native-audio|live-audio)([\/_.:-]|\d|$)/i,
+        /(gpt|gemini)-.*-audio([\/_.:-]|$)/i,
+        /(^|[\/_-])(kokoro|bark|musicgen|lyria|orpheus|chatterbox|parler-tts|f5-tts|fish-speech|playai-tts|sesame-csm)([\/_.:-]|\d|$)/i,
+        // Video generation
+        /(^|[\/_-])(veo|sora|kling|luma|hunyuan-video|cogvideo)([\/_.:-]|\d|$)/i,
+        /(^|[\/_-])wan2\.[0-9]/i,
+        // Embeddings, rerankers, moderation, safety guards, legacy completions
+        /(^|[\/_-])(embed|embedding|embeddings|text-embedding|gemini-embedding|nomic-embed|mxbai-embed|snowflake-arctic-embed|all-minilm|rerank|reranker|moderation|omni-moderation|text-moderation|llama-guard|prompt-guard|shieldgemma)([\/_.:-]|\d|$)/i,
+        /(^|\/)(bge-|e5-|gte-)/i,
+        /^(babbage|davinci|curie|ada)(-\d+)?$|^text-(davinci|curie|babbage|ada|similarity|search)-|^code-(davinci|cushman|search)-|^aqa$/i
+    ];
+
+    const IMAGE_MODEL_PATTERNS = [
+        /(^|[\/_-])(dall-e|gpt-image|chatgpt-image|imagen|flux|sdxl|sd3|stable-diffusion|midjourney|ideogram|recraft|kandinsky|kolors|animatediff|dreamshaper|juggernaut|realvis)([\/_.:-]|\d|$)/i,
+        /image-generation|image-preview|grok-.*image|grok-imagine|gemini-.*-image/i
+    ];
+
+    /**
+     * Checks whether a fetched model is a text-generation / chat model using
+     * provider API metadata (when present) and known non-text model ID patterns.
+     * Image models are kept for Google Gemini (which natively supports image output in chat).
+     */
+    function isTextGenerationModel(modelId, meta, platformId) {
+        const id = String(modelId || '').trim();
+        if (!id) return false;
+        const allowImageModels = platformId === 'google';
+
+        if (meta && typeof meta === 'object') {
+            if (platformId === 'google' && Array.isArray(meta.supportedGenerationMethods)) {
+                if (!meta.supportedGenerationMethods.includes('generateContent')) {
+                    return false;
+                }
+            }
+
+            if (Array.isArray(meta.endpoints) && meta.endpoints.length > 0) {
+                if (!meta.endpoints.includes('chat')) {
+                    return false;
+                }
+            }
+
+            if (typeof meta.type === 'string') {
+                const t = meta.type.toLowerCase().trim();
+                const nonTextTypes = [
+                    'embedding', 'embeddings', 'rerank', 'moderation',
+                    'audio', 'video', 'tts', 'stt', 'transcribe', 'speech', 'music'
+                ];
+                if (!allowImageModels) nonTextTypes.push('image');
+                if (nonTextTypes.includes(t)) {
+                    return false;
+                }
+            }
+
+            if (typeof meta.task === 'string') {
+                const task = meta.task.toLowerCase();
+                if (/embed|audio|tts|stt|transcri|speech|video|rerank|moderat/.test(task)) {
+                    return false;
+                }
+                if (!allowImageModels && /image/.test(task)) {
+                    return false;
+                }
+            }
+
+            const outModalities = Array.isArray(meta.architecture?.output_modalities)
+                ? meta.architecture.output_modalities
+                : (Array.isArray(meta.output_modalities) ? meta.output_modalities : null);
+            if (outModalities && outModalities.length > 0) {
+                const normalizedOut = outModalities.map(x => String(x).toLowerCase());
+                if (!normalizedOut.includes('text') && !(allowImageModels && normalizedOut.includes('image'))) {
+                    return false;
+                }
+            } else if (typeof meta.architecture?.modality === 'string' && meta.architecture.modality.includes('->')) {
+                const outSide = meta.architecture.modality.split('->').pop().toLowerCase();
+                if (!outSide.includes('text') && !(allowImageModels && outSide.includes('image'))) {
+                    return false;
+                }
+            }
+
+            const inModalities = Array.isArray(meta.architecture?.input_modalities)
+                ? meta.architecture.input_modalities.map(x => String(x).toLowerCase())
+                : null;
+            if (inModalities && inModalities.length > 0 && !inModalities.includes('text') && !inModalities.includes('image')) {
+                return false;
+            }
+        }
+
+        if (NON_TEXT_MODEL_PATTERNS.some(re => re.test(id))) {
+            return false;
+        }
+        if (!allowImageModels && IMAGE_MODEL_PATTERNS.some(re => re.test(id))) {
+            return false;
+        }
+        return true;
+    }
+
     function syncPlatformData() {
         for (const k of Object.keys(PLATFORM_DATA)) {
             delete PLATFORM_DATA[k];
@@ -128,17 +230,25 @@
             };
         }
 
-        // Merge cached fetched models
+        // One-time cleanup of legacy fetched_models_cache (keep only active selected model if needed)
         try {
-            const fetchedCache = JSON.parse(localStorage.getItem('fetched_models_cache') || '{}');
-            for (const [provider, models] of Object.entries(fetchedCache)) {
-                if (PLATFORM_DATA[provider] && Array.isArray(models)) {
-                    for (const m of models) {
-                        if (!PLATFORM_DATA[provider].models.includes(m)) {
-                            PLATFORM_DATA[provider].models.push(m);
-                        }
+            if (localStorage.getItem('fetched_models_cache') !== null) {
+                const activePlatform = localStorage.getItem('chosen_platform') || '';
+                const activeModel = localStorage.getItem('selected_model') || '';
+                if (
+                    activePlatform &&
+                    activeModel &&
+                    PLATFORM_DATA[activePlatform] &&
+                    !PLATFORM_DATA[activePlatform].models.includes(activeModel)
+                ) {
+                    const extra = JSON.parse(localStorage.getItem('extra_models') || '{}') || {};
+                    if (!Array.isArray(extra[activePlatform])) extra[activePlatform] = [];
+                    if (!extra[activePlatform].includes(activeModel)) {
+                        extra[activePlatform].push(activeModel);
+                        localStorage.setItem('extra_models', JSON.stringify(extra));
                     }
                 }
+                localStorage.removeItem('fetched_models_cache');
             }
         } catch {
             // ignore
@@ -164,6 +274,27 @@
     }
 
     syncPlatformData();
+
+    function persistProviderModel(platformId, modelId) {
+        const pid = String(platformId || '').trim();
+        const mid = String(modelId || '').trim();
+        if (!pid || !mid || !PLATFORM_DATA[pid]) return false;
+        if (PLATFORM_DATA[pid].models.includes(mid)) return false;
+
+        let extraModels = {};
+        try {
+            extraModels = JSON.parse(localStorage.getItem('extra_models') || '{}') || {};
+        } catch {
+            extraModels = {};
+        }
+        if (!Array.isArray(extraModels[pid])) extraModels[pid] = [];
+        if (!extraModels[pid].includes(mid)) {
+            extraModels[pid].push(mid);
+            localStorage.setItem('extra_models', JSON.stringify(extraModels));
+        }
+        syncPlatformData();
+        return true;
+    }
 
     function getGenerationParams() {
         try {
@@ -194,7 +325,26 @@
         return clean;
     }
 
-    async function fetchProviderModels(platformId, apiKeyOverride) {
+    function getModelCreatedTimestamp(meta) {
+        if (!meta || typeof meta !== 'object') return 0;
+        const raw = meta.created ?? meta.created_at ?? meta.createdAt ?? meta.modified_at ?? meta.release_date;
+        if (raw === undefined || raw === null || raw === '') return 0;
+
+        if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+            return raw < 1e12 ? raw * 1000 : raw;
+        }
+        const str = String(raw).trim();
+        if (/^\d+(\.\d+)?$/.test(str)) {
+            const num = Number(str);
+            if (Number.isFinite(num) && num > 0) {
+                return num < 1e12 ? num * 1000 : num;
+            }
+        }
+        const parsed = Date.parse(str);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    }
+
+    async function fetchProviderModels(platformId, apiKeyOverride, options = {}) {
         const info = PLATFORM_DATA[platformId];
         if (!info || !info.get_models_endpoint) {
             throw new Error(`Model listing is not configured for ${info?.name || platformId}.`);
@@ -235,36 +385,73 @@
         }
 
         const payload = await res.json();
-        let ids = [];
+        let entries = [];
 
         if (platformId === 'google' && Array.isArray(payload.models)) {
-            ids = payload.models
-                .filter(m => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent'))
-                .map(m => String(m.name || '').replace(/^models\//, ''))
-                .filter(Boolean);
+            entries = payload.models
+                .map(m => ({
+                    id: String(m.name || '').replace(/^models\//, '').trim(),
+                    meta: m
+                }))
+                .filter(item => item.id);
         } else if (platformId === 'cohere' && Array.isArray(payload.models)) {
-            ids = payload.models.map(m => m.name).filter(Boolean);
+            entries = payload.models
+                .map(m => ({ id: String(m.name || '').trim(), meta: m }))
+                .filter(item => item.id);
         } else if (Array.isArray(payload)) {
-            ids = payload.map(m => m.id || m.name).filter(Boolean);
+            entries = payload
+                .map(m => ({ id: String(m.id || m.name || '').trim(), meta: m }))
+                .filter(item => item.id);
         } else if (Array.isArray(payload.data)) {
-            ids = payload.data.map(m => m.id || m.name).filter(Boolean);
+            entries = payload.data
+                .map(m => ({ id: String(m.id || m.name || '').trim(), meta: m }))
+                .filter(item => item.id);
         }
 
-        ids = Array.from(new Set(ids)).sort();
-        if (ids.length === 0) {
+        const uniqueById = new Map();
+        for (const item of entries) {
+            if (!uniqueById.has(item.id)) {
+                uniqueById.set(item.id, item.meta);
+            }
+        }
+
+        const totalCount = uniqueById.size;
+        if (totalCount === 0) {
             throw new Error('Provider returned no models.');
         }
 
-        // Update cache and PLATFORM_DATA
-        let cache = {};
-        try {
-            cache = JSON.parse(localStorage.getItem('fetched_models_cache') || '{}');
-        } catch {
-            cache = {};
+        const textOnly = options.textOnly !== undefined
+            ? Boolean(options.textOnly)
+            : isTextOnlyFilterEnabled();
+
+        const filteredEntries = Array.from(uniqueById.entries()).filter(([id, meta]) => {
+            if (!textOnly) return true;
+            return isTextGenerationModel(id, meta, platformId);
+        });
+
+        const sortedEntries = filteredEntries
+            .map(([id, meta]) => ({ id, createdMs: getModelCreatedTimestamp(meta) }))
+            .sort((a, b) => {
+                if (b.createdMs !== a.createdMs) return b.createdMs - a.createdMs;
+                return a.id.localeCompare(b.id);
+            });
+
+        const ids = sortedEntries.map(item => item.id);
+        if (ids.length === 0) {
+            throw new Error('No supported models found from provider.');
         }
-        cache[platformId] = ids;
-        localStorage.setItem('fetched_models_cache', JSON.stringify(cache));
-        syncPlatformData();
+
+        const createdMap = {};
+        for (const item of sortedEntries) {
+            if (item.createdMs > 0) {
+                createdMap[item.id] = item.createdMs;
+            }
+        }
+
+        // Return fetched models transiently without persisting all of them
+        ids.totalCount = totalCount;
+        ids.filteredOutCount = totalCount - ids.length;
+        ids.createdMap = createdMap;
         return ids;
     }
 
@@ -765,6 +952,9 @@
         BASE_PLATFORM_DATA,
         PLATFORM_DATA,
         syncPlatformData,
+        persistProviderModel,
+        isTextGenerationModel,
+        isTextOnlyFilterEnabled,
         getCustomProviders,
         saveCustomProviders,
         getGenerationParams,

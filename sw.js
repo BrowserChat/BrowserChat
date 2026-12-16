@@ -1,4 +1,4 @@
-const CACHE_NAME = 'orionchat-static-v4.0.4';
+const CACHE_NAME = 'orionchat-static-v4.0.12';
 const STATIC_ASSETS = [
     './',
     './index.html',
@@ -54,7 +54,7 @@ self.addEventListener('fetch', (event) => {
     }
 
     event.respondWith(
-        fetch(req)
+        fetch(new Request(req, { cache: 'no-cache' }))
             .then((res) => {
                 if (res && res.status === 200) {
                     const clone = res.clone();

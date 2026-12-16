@@ -36,6 +36,13 @@
                 reject(new Error('IndexedDB unavailable'));
                 return;
             }
+            let settled = false;
+            const timer = setTimeout(() => {
+                if (!settled) {
+                    settled = true;
+                    reject(new Error('IndexedDB open timeout'));
+                }
+            }, 3000);
             const req = global.indexedDB.open(DB_NAME, DB_VERSION);
             req.onupgradeneeded = (event) => {
                 const db = event.target.result;
@@ -44,8 +51,24 @@
                     store.createIndex('last_interact', 'last_interact', { unique: false });
                 }
             };
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error || new Error('IndexedDB open error'));
+            req.onsuccess = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(req.result);
+            };
+            req.onerror = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                reject(req.error || new Error('IndexedDB open error'));
+            };
+            req.onblocked = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                reject(new Error('IndexedDB open blocked'));
+            };
         });
     }
 
@@ -137,6 +160,7 @@
             const req = tx.objectStore(STORE_CHATS).get(key);
             req.onsuccess = () => resolve(req.result || null);
             req.onerror = () => reject(req.error);
+            tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
         });
     }
 
@@ -164,6 +188,7 @@
             tx.objectStore(STORE_CHATS).put(record);
             tx.oncomplete = () => resolve(record);
             tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
         });
         return record;
     }
@@ -178,6 +203,7 @@
             tx.objectStore(STORE_CHATS).delete(key);
             tx.oncomplete = () => resolve();
             tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
         });
     }
 
@@ -205,6 +231,7 @@
             const req = tx.objectStore(STORE_CHATS).getAll();
             req.onsuccess = () => resolve(req.result || []);
             req.onerror = () => reject(req.error);
+            tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
         });
     }
 
