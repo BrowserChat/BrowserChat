@@ -5,27 +5,18 @@
 
     function getSttConfig() {
         const groqKey = (localStorage.getItem('groq.api_key') || '').trim();
-        const openaiKey = (localStorage.getItem('openai.api_key') || '').trim();
-        let provider = localStorage.getItem('stt_provider') || '';
-        if (!provider) {
-            provider = groqKey ? 'groq' : (openaiKey ? 'openai' : 'browser');
-        }
         const language = (localStorage.getItem('stt_language') || '').trim();
-        return { provider, groqKey, openaiKey, language };
+        return { provider: 'groq', groqKey, language };
     }
 
     async function callWhisperEndpoint(fileOrBlob, filename, cfg) {
-        const useOpenAI = cfg.provider === 'openai';
-        const apiKey = useOpenAI ? cfg.openaiKey : cfg.groqKey;
+        const apiKey = cfg.groqKey;
         if (!apiKey) {
-            const label = useOpenAI ? 'OpenAI' : 'Groq';
-            throw new Error(`Please add a valid ${label} API key in Options to use Whisper transcription.`);
+            throw new Error('Please add a valid Groq API key in Options or More Options to use Whisper transcription.');
         }
 
-        const apiUrl = useOpenAI
-            ? 'https://api.openai.com/v1/audio/transcriptions'
-            : 'https://api.groq.com/openai/v1/audio/transcriptions';
-        const model = useOpenAI ? 'whisper-1' : 'whisper-large-v3-turbo';
+        const apiUrl = 'https://api.groq.com/openai/v1/audio/transcriptions';
+        const model = 'whisper-large-v3-turbo';
 
         const formData = new FormData();
         formData.append('file', fileOrBlob, filename);
@@ -116,7 +107,7 @@
             if (!file) return;
             const cfg = getSttConfig();
             const mediaKind = (file.type || '').split('/')[0];
-            if ((mediaKind === 'audio' || mediaKind === 'video') && (cfg.groqKey || cfg.openaiKey)) {
+            if ((mediaKind === 'audio' || mediaKind === 'video') && cfg.groqKey) {
                 media_file = file;
                 const safeKind = global.OrionSecurity ? global.OrionSecurity.escapeHtml(mediaKind) : mediaKind;
                 const msg = `<p>Audio/video detected (${safeKind}). Transcribe with Whisper?</p>

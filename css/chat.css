@@ -774,6 +774,7 @@ th {
 
 
 [data-theme=dark] .save_prompt,
+[data-theme=dark] .save_btn,
 [data-theme=dark] .save_model,
 [data-theme=dark] .save_new_model,
 [data-theme=dark] .remove_model_btn {
@@ -1006,7 +1007,7 @@ select {
 }
 
 .history {
-    padding: 40px;
+    padding: 40px 5% 20px;
 }
 
 .close_warning::before {
@@ -1098,12 +1099,14 @@ select {
 }
 
 #search_chats input {
+    width: 100%;
     height: 30px;
     max-width: 100%;
     box-sizing: border-box;
     border: 1px solid var(--topic-border-cl);
     background-color: var(--search-input-bg);
     border-radius: 4px;
+    padding: 0 8px;
 }
 
 #delete_history {
@@ -1271,7 +1274,7 @@ textarea#ta_chat::placeholder {
     background-color: var(--textarea-bg);
 }
 
-.save_prompt {
+.save_prompt, .save_btn {
     margin-bottom: 8px !important;
 }
 
@@ -1390,6 +1393,7 @@ option.by_user {
     padding: 8px;
     background-color: var(--rec-animation-bg);
     box-sizing: border-box;
+    z-index: 200;
 }
 
 .bar {
@@ -1781,6 +1785,10 @@ pre:has(code):before {
 }
 
 .jsClose {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    z-index: 10;
     border: none;
     background-color: transparent;
     padding: 0;
@@ -1831,30 +1839,47 @@ pre:has(code):before {
 }
 
 .topic_wrap {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 3px;
+    width: 100%;
     margin: 5px 0;
 }
 
 .topic_wrap .topic {
+    width: 100%;
     flex: 1;
     min-width: 0;
     margin: 0 !important;
+    padding: 8px 6px;
     text-align: left;
     background: transparent;
 }
 
+.topic_wrap:hover .topic,
+.topic_wrap:focus-within .topic {
+    padding-right: 54px;
+}
+
 .topic_controls {
+    position: absolute;
+    right: 3px;
+    top: 50%;
+    transform: translateY(-50%);
     display: flex;
     gap: 2px;
-    opacity: 0.45;
+    opacity: 0;
+    pointer-events: none;
+    background-color: var(--conversations-bg);
+    border-radius: 4px;
+    padding-left: 2px;
     transition: opacity 0.15s;
 }
 
 .topic_wrap:hover .topic_controls,
 .topic_wrap:focus-within .topic_controls {
     opacity: 1;
+    pointer-events: auto;
 }
 
 .topic_ctrl_btn {
@@ -2401,6 +2426,7 @@ pre:has(code):before {
     padding: 4px 6px 2px;
 }
 
+.fetched_top_models_list,
 .most_used_models_list {
     display: flex;
     flex-direction: column;
@@ -2566,8 +2592,9 @@ pre:has(code):before {
     border-radius: 4px;
     font-size: 0.82em;
     font-weight: 600;
-    background-color: rgba(7, 217, 94, 0.16);
-    color: #07c455;
+    background-color: yellow;
+    color: #1a1a19;
+    border: 2px solid #000;
 }
 
 

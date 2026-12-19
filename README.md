@@ -44,15 +44,13 @@ user-friendly interface.
 
 ## Changes
 
-1. BrowserChat now includes only one model per provider, which makes the interface more streamlined;
-    
-    however, you can add as many models as you like via the interface.
+1. BrowserChat now includes only one model per provider, which makes the interface more streamlined; however, you can add as many models as you like via the interface.
 
 
 
 ## API Key Management
 
-Your API keys are stored locally using `localStorage`, and requests are sent directly to the official provider's API
+Your API keys are stored locally  and requests are sent directly to the official provider's API
 (OpenAI, Anthropic, Google, Groq, Cerebras) without routing through any external proxy.
 
 
@@ -99,11 +97,7 @@ You can now use this feature when using any Gemini 2.0 model, whether flash or p
 ### File Search
 - `fs: What does my files say about philanthropy?`
 
-File Search is a new feature of the Google Gemini API that allows you to index your own files and use them as context for Gemini.
-
-Note: BrowserChat does not provide an interface for creating a `FileSearchStore` and uploading files to it. 
-You can do this via the Google API and then configure the name (ID) of your store in BrowserChat.
-
+File Search is a feature of the Google Gemini API that allows you to index your own files and use them as context for Gemini.
 
 ### Deep Thinking
 - ``dt: Explain quantum entanglement``
@@ -125,24 +119,14 @@ This will give you easy control in switching between the two modes.
 - To translate "Hello everyone!" into Spanish, use: `translate:spanish Hello everyone!` or its short form `t:spanish Hello everyone!`.
 - AI will automatically detect the source language, requiring only the target language specification.
 
-## YouTube Summary
-Ask AI to summarize a YouTube video or answer any question based on the video caption.
-See an example of use below.
-- `Summarize this video https://www.youtube.com/watch?v=r7pEdhnS3tI`
-- `What is this video about? https://www.youtube.com/watch?v=qQviI1d_hFA`
-  It is recommended to use a larger context window model when using this functionality, such as Google Gemini.
-
 
 ### Keyboard shortcut.
 - Press `Ctrl + Q` to close the current chat and start a new one.
 - Press `Shift + T` on your keyboard to switch between the dark and light theme modes.
-### Retrieval-Augmented Generation (RAG)
-Search: Perform quick searches and retrieve relevant information with ease from Google.
-- Example: `search: What is the latest news?` or `s: What is the latest news?`
 ### Execution of JavaScript code in the user's browser.
 Please perform this functionality with caution and always check code before accepting execution.
 - Example: `javascript: How Many R's in 'Strawberry'?` or `js: How Many R's in 'Strawberry'?`
-- This will allow the AI to generate Javascript code that will run in your browser.
+- This will allow the AI to generate JavaScript code that will run in your browser.
 ### Executing Python code in a remote environment
 - When using Google Gemini you can ask it to execute codes directly in Google's own remote environment. For now only
   Python codes are executed. The code and output will be returned.
@@ -164,25 +148,20 @@ Otherwise, asking about it may cause the AI to hallucinate.
 The upside is better token efficiency.
 
 ### Select AI model via URL
-Example: https://eliaspereirah.github.io/BrowserChat/?model=moonshotai/kimi-k2-instruct&platform=Groq will select the `moonshotai/kimi-k2-instruct` model for the `Groq` platform.
+Example: https://eliaspereirah.github.io/BrowserChat/?model=gpt-6.3-astra&platform=OpenAI will select the `gpt-6.3-astra` model for the `OpenAI` platform.
 
 This way, you can save the URL in your bookmarks, making it easier to switch between models for different types of tasks.
 
 
 ### Few-Shot prompting
 
-You can now edit or remove parts of a conversation. 
+You can edit or remove parts of a conversation. 
 
 This is also very useful for applying the Few-Shot prompting technique, guiding how the AI should respond if the 
 system prompt is not sufficient.
 First, interact with the AI, and the edit option will appear right below the response. 
 
 From then on, you can edit the conversation and add new examples as you wish.
-
-### Old chats
-BrowserChat will automatically delete older chats when the number of chats exceeds 512, so the maximum chat history will be 512.
-
-The reason for this is to prevent local memory from becoming too full.
 
 
 # How to Run
@@ -206,41 +185,5 @@ After downloading, just open the folder and click on index.html if you don't hav
 If you do, just access the directory where the project was saved, eg: http://localhost/BrowserChat/. It's that simple.
 
 
-# Google CSE API Key
-*This will be useful when you are not using Google's Gemini models, as the ``g:`` command will not work.
-
-Sometimes you might want AI to search the web and respond based on that information.
-
-
-To allow AI to search using Google, you will need Google CSE (Custom Search Engine) API Key and CX.
-- First, create a custom search here [Google CSE Panel](https://programmablesearchengine.google.com/controlpanel/all)
-- Copy your CX ID
-- Go to [Google Developers](https://developers.google.com/custom-search/v1/introduction) and click on *Get a Key* to get your API Key
-- Now just enter CX and API key in BrowserChat. for that go to Options -> More Options and make the configuration.
-- To use the functionality in chat, you need to put an "s:" at the beginning of your prompt, e.g. "s: what's today's news"
-- *Note: Google Search will only return snippets of search results, which may not have enough context for AI to respond.
-  It is recommended to implement the solution below for best results.
-
-# Rag Endpoint
-For better search results, you can configure a "RAG endpoint".
-
-Just follow the instructions at https://github.com/EliasPereirah/SearchAugmentedLLM/
-
-After that you can enter the search endpoint you just created in the BrowserChat interface.
-Click on "Options" -> "Advanced" enter the "RAG endpoint" and click "Activate".
-
-Now whenever you want the AI to do a search to answer your question, write at the beginning of your prompt
-"s:" + your question, e.g. "s: what's the news today?", The AI will search the web and respond based on the information found.
-
-
-# YouTube Caption
-You can simply share the URL of a YouTube video in the chat to be able to ask something about the video content, 
-or ask the AI to make a summary.
-
-To do this, you will need to use this other project: https://github.com/EliasPereirah/YoutubeSubtitlesDownloader/
-
-You can run it on localhost or on a remote server.
-
-After activating the mentioned project, go to "Options" -> "YouTube Captions" and point to the URL where you deployed the project, for example: http://localhost/YoutubeSubtitlesDownloader/
 
 ###### \### Help the project by giving a star. \###

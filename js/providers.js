@@ -296,35 +296,6 @@
         return true;
     }
 
-    function getGenerationParams() {
-        try {
-            const raw = localStorage.getItem('generation_params');
-            const parsed = raw ? JSON.parse(raw) : {};
-            return {
-                temperature: parsed.temperature ?? '',
-                top_p: parsed.top_p ?? '',
-                max_tokens: parsed.max_tokens ?? '',
-                reasoning_effort: parsed.reasoning_effort ?? ''
-            };
-        } catch {
-            return { temperature: '', top_p: '', max_tokens: '', reasoning_effort: '' };
-        }
-    }
-
-    function saveGenerationParams(params) {
-        const clean = {
-            temperature: params.temperature !== '' && params.temperature !== null && !isNaN(Number(params.temperature))
-                ? Number(params.temperature) : '',
-            top_p: params.top_p !== '' && params.top_p !== null && !isNaN(Number(params.top_p))
-                ? Number(params.top_p) : '',
-            max_tokens: params.max_tokens !== '' && params.max_tokens !== null && !isNaN(Number(params.max_tokens))
-                ? parseInt(params.max_tokens, 10) : '',
-            reasoning_effort: params.reasoning_effort || ''
-        };
-        localStorage.setItem('generation_params', JSON.stringify(clean));
-        return clean;
-    }
-
     function getModelCreatedTimestamp(meta) {
         if (!meta || typeof meta !== 'object') return 0;
         const raw = meta.created ?? meta.created_at ?? meta.createdAt ?? meta.modified_at ?? meta.release_date;
@@ -467,7 +438,6 @@
         toolName,
         needsTool,
         toolsList,
-        genParams,
         stripCommandFn
     }) {
         let geminiModel = model;
@@ -515,19 +485,8 @@
             };
         }
 
-        if (genParams) {
-            if (genParams.temperature !== '') data.generationConfig.temperature = genParams.temperature;
-            if (genParams.top_p !== '') data.generationConfig.topP = genParams.top_p;
-            if (genParams.max_tokens !== '') data.generationConfig.maxOutputTokens = genParams.max_tokens;
-        }
-
         if (toolName === 'dt') {
             data.generationConfig.thinkingConfig = { thinkingBudget: 8000 };
-        } else if (genParams?.reasoning_effort) {
-            const budgetMap = { low: 1024, medium: 4096, high: 16384 };
-            if (budgetMap[genParams.reasoning_effort]) {
-                data.generationConfig.thinkingConfig = { thinkingBudget: budgetMap[genParams.reasoning_effort] };
-            }
         }
 
         if (toolName === 'pic' || toolName === 'imagine') {
@@ -577,7 +536,6 @@
         needsTool,
         toolName,
         toolsList,
-        genParams,
         stripCommandFn
     }) {
         const allParts = [];
@@ -652,26 +610,16 @@
             messages: allParts
         };
 
-        if (genParams) {
-            if (genParams.temperature !== '') data.temperature = genParams.temperature;
-            if (genParams.top_p !== '') data.top_p = genParams.top_p;
-            if (genParams.max_tokens !== '') data.max_tokens = genParams.max_tokens;
-        }
-
         if (platformId === 'anthropic') {
             if (!data.max_tokens) data.max_tokens = 8192;
             if (systemPrompt) {
                 data.system = systemPrompt;
             }
-            if (toolName === 'dt' || genParams?.reasoning_effort) {
-                const budgetMap = { low: 1024, medium: 2048, high: 8192 };
-                const budget = toolName === 'dt' ? 4096 : (budgetMap[genParams.reasoning_effort] || 2048);
+            if (toolName === 'dt') {
                 if (/claude-(3-7|sonnet-4|opus-4|haiku-4|fable)/i.test(model) || toolName === 'dt') {
-                    data.thinking = { type: 'enabled', budget_tokens: budget };
+                    data.thinking = { type: 'enabled', budget_tokens: 4096 };
                 }
             }
-        } else if (genParams?.reasoning_effort && ['openai', 'openrouter', 'groq', 'xai'].includes(platformId)) {
-            data.reasoning_effort = genParams.reasoning_effort;
         }
 
         let activeTool = null;
@@ -957,8 +905,6 @@
         isTextOnlyFilterEnabled,
         getCustomProviders,
         saveCustomProviders,
-        getGenerationParams,
-        saveGenerationParams,
         fetchProviderModels,
         buildGeminiPayload,
         buildStreamPayload,

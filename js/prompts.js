@@ -732,13 +732,6 @@ special_prompts.py = special_prompts.python;
 
 
 
-// Ask AI anything about the content of a YouTube video.
-// Eg: yt: summarize this video for me https://www.youtube.com/watch?v=aokwKFzbt2Y
-special_prompts.youtube = "{{USER_INPUT}} {{ARG1}}";
-special_prompts.yt = special_prompts.youtube;
-
-
-
 // Deep Thinking (just for Claude/Google thinking models)
 // Eg: dt: Explain quantum entanglement
 special_prompts.dt = "{{USER_INPUT}} {{ARG1}}";

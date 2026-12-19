@@ -5,7 +5,6 @@
     let mediaRecorder = null;
     let audioChunks = [];
     let shouldTranscribeOnStop = true;
-    let speechRecognition = null;
     let recordingMime = 'audio/webm';
 
     function pickSupportedMimeType() {
@@ -26,67 +25,11 @@
         }
     }
 
-    function startBrowserSpeechRecognition() {
-        const SpeechRec = global.SpeechRecognition || global.webkitSpeechRecognition;
-        if (!SpeechRec) {
-            global.addWarning?.('Browser Speech Recognition is not supported. Configure Groq or OpenAI key for Whisper.', false, 'fail_dialog');
-            global.toggleBtnOptions?.();
-            return;
-        }
-        speechRecognition = new SpeechRec();
-        speechRecognition.lang = localStorage.getItem('stt_language') || navigator.language || 'en-US';
-        speechRecognition.interimResults = true;
-        speechRecognition.continuous = true;
-
-        const ta = document.querySelector('#ta_chat');
-        let finalTranscript = '';
-
-        speechRecognition.onresult = (event) => {
-            let interim = '';
-            for (let i = event.resultIndex; i < event.results.length; i++) {
-                const transcript = event.results[i][0].transcript;
-                if (event.results[i].isFinal) {
-                    finalTranscript += transcript + ' ';
-                } else {
-                    interim += transcript;
-                }
-            }
-            if (ta) {
-                ta.value = (finalTranscript + interim).trim();
-                global.toggleBtnOptions?.();
-            }
-        };
-
-        speechRecognition.onerror = (event) => {
-            console.error('SpeechRecognition error:', event.error);
-            if (event.error !== 'aborted') {
-                global.addWarning?.('Speech recognition error: ' + event.error, true, 'fail_dialog');
-            }
-            stopRecorder(false);
-        };
-
-        speechRecognition.onend = () => {
-            toggleRecAnimation('none');
-            speechRecognition = null;
-            if (ta && ta.value.trim() && shouldTranscribeOnStop) {
-                global.startChat?.();
-            }
-            global.toggleBtnOptions?.();
-        };
-
-        shouldTranscribeOnStop = true;
-        speechRecognition.start();
-        toggleRecAnimation('flex');
-    }
-
     async function recordVoice() {
-        const cfg = global.getSttConfig ? global.getSttConfig() : { provider: 'browser', groqKey: '', openaiKey: '' };
-        if (cfg.provider === 'browser' && !cfg.groqKey && !cfg.openaiKey) {
-            startBrowserSpeechRecognition();
-            return;
-        }
-        if (cfg.provider === 'browser') {
-            startBrowserSpeechRecognition();
+        const cfg = global.getSttConfig ? global.getSttConfig() : { groqKey: '' };
+        if (!cfg.groqKey) {
+            global.addWarning?.('Please configure a Groq API key in Options or More Options to use voice input (Whisper).', true, 'fail_dialog');
+            global.toggleBtnOptions?.();
             return;
         }
 
@@ -124,15 +67,12 @@
         }
     }
 
+    function isRecording() {
+        return Boolean(stream || (mediaRecorder && mediaRecorder.state === 'recording'));
+    }
+
     function stopRecorder(transcribe = true) {
         shouldTranscribeOnStop = transcribe;
-        if (speechRecognition) {
-            try {
-                speechRecognition.stop();
-            } catch {
-                // ignore
-            }
-        }
         if (mediaRecorder && mediaRecorder.state !== 'inactive') {
             try {
                 mediaRecorder.stop();
@@ -145,9 +85,20 @@
         }
         stream = null;
         toggleRecAnimation('none');
+        if (!transcribe) {
+            global.toggleBtnOptions?.();
+        }
     }
+
+    document.addEventListener('click', (e) => {
+        if (e.target?.closest?.('#cancel_rec_btn')) {
+            e.preventDefault();
+            stopRecorder(false);
+        }
+    });
 
     global.recordVoice = recordVoice;
     global.stopRecorder = stopRecorder;
+    global.isRecording = isRecording;
     global.toggleRecAnimation = toggleRecAnimation;
 })(window);

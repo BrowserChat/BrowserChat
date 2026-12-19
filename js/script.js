@@ -15,7 +15,6 @@ let story = '';
 let story_reasoning = '';
 let endpoint = localStorage.getItem('endpoint') || '';
 let last_user_input = '';
-let last_auto_yt_fn_call = 0;
 let is_chat_enabled = true;
 let SITE_TITLE = 'BrowserChat';
 let js_code = '';
@@ -57,7 +56,6 @@ const language_extension = {
 };
 
 const SPECIAL_COMMANDS_META = [
-    { cmd: 's:', alias: '/search', desc: 'Web search via Google CSE or RAG endpoint', insert: 's: ' },
     { cmd: 'g:', alias: '/google', desc: 'Grounding with Google Search (Gemini only)', insert: 'g: ' },
     { cmd: 'py:', alias: '/python', desc: 'Remote Python execution (Gemini only)', insert: 'py: ' },
     { cmd: 'js:', alias: '/js', desc: 'Execute JavaScript in sandboxed iframe', insert: 'js: ' },
@@ -65,7 +63,6 @@ const SPECIAL_COMMANDS_META = [
     { cmd: 't:', alias: '/translate', desc: 'Translate text (e.g. t:spanish Hello)', insert: 't:spanish ' },
     { cmd: 'pic:', alias: '/imagine', desc: 'Image generation (Gemini only)', insert: 'pic: ' },
     { cmd: 'fs:', alias: '/files', desc: 'Query Gemini File Search Store (RAG)', insert: 'fs: ' },
-    { cmd: 'yt:', alias: '/youtube', desc: 'Summarize/ask about YouTube video', insert: 'yt: ' },
     { cmd: 'rp:', alias: '/reply', desc: 'Draft a human-like tweet reply', insert: 'rp: ' }
 ];
 
@@ -578,20 +575,38 @@ async function saveLocalHistory() {
     loadOldChatTopics().catch(err => console.error('Failed loading topics:', err));
 }
 
-async function removeChat(div, id, force = false) {
+async function removeChat(div, id, force = false, skipConfirm = false) {
     if (!can_delete_history && !force) return;
     const theChat = await OrionDB.getChat(id);
-    const totMsgs = theChat?.messages?.length || 0;
+    const messages = Array.isArray(theChat?.messages) ? theChat.messages : [];
+    const userInputsCount = messages.filter(m => m.role === 'user').length;
 
-    if (!force && !div?.classList.contains('confirm_deletion') && totMsgs >= 19) {
-        document.querySelector('.del_caution')?.remove();
+    if (!skipConfirm && userInputsCount > 8) {
+        closeDialogs();
+        document.querySelectorAll('.del_caution, .confirm_deletion').forEach(el => {
+            el.classList.remove('del_caution', 'confirm_deletion');
+        });
         div?.classList.add('confirm_deletion', 'del_caution');
-        addWarning(
-            `<p>Are you sure you want to delete?</p>
-             <p>This conversation has ${totMsgs} messages.</p>
-             <p>If yes, click again to delete.</p>`,
-            false
-        );
+        const chatTitle = OrionSecurity.escapeHtml(theChat?.title || OrionDB.deriveTitle(theChat || { messages }) || 'this chat');
+        const html = `
+            <div>
+                <p><strong>Confirm deletion</strong></p>
+                <p>The chat <b>${chatTitle}</b> has <b>${userInputsCount}</b> user inputs.</p>
+                <div class="dialog_actions">
+                    <button type="button" id="confirm_delete_chat_btn" class="save_btn">Confirm Delete</button>
+                    <button type="button" id="cancel_delete_chat_btn" class="save_btn">Cancel</button>
+                </div>
+            </div>`;
+        createDialog(html, 0, 'optionsDialog');
+
+        document.getElementById('confirm_delete_chat_btn')?.addEventListener('click', () => {
+            closeDialogs();
+            removeChat(div, id, true, true);
+        });
+        document.getElementById('cancel_delete_chat_btn')?.addEventListener('click', () => {
+            div?.classList.remove('del_caution', 'confirm_deletion');
+            closeDialogs();
+        });
         return false;
     }
 
@@ -817,46 +832,6 @@ function toggleAiGenAnimation(do_animate = 'toggle') {
     }
 }
 
-function hasURL(text) {
-    const match = String(text || '').match(/https?:\/\/\S+/g);
-    return match ? match[0] : false;
-}
-
-function isYouTubeURL(url) {
-    return url.includes('youtube.com') || url.includes('youtu.be');
-}
-
-async function changeUserInputIfNeeded() {
-    if (!conversations.messages.length) return false;
-    last_user_input = conversations.messages[conversations.messages.length - 1].content;
-    const url = hasURL(last_user_input);
-    const use_rag = localStorage.getItem('use_rag_endpoint');
-
-    if (url && !isYouTubeURL(url) && last_user_input.length < 500) {
-        if (use_rag !== 'yes') return false;
-        try {
-            const data = await retrieveContentFromUrl(url);
-            if (data?.text) {
-                const escUrl = OrionSecurity.escapeHtml(url);
-                const escText = OrionSecurity.escapeHtml(data.text);
-                const newInput = `<details><summary><b>URL</b>: ${escUrl}</summary><br><b>Content</b>: ${escText}</details> ${last_user_input}`;
-                conversations.messages[conversations.messages.length - 1].content = newInput;
-                const uiUserMsgs = document.querySelectorAll('.message.user');
-                const lastUserEl = uiUserMsgs[uiUserMsgs.length - 1];
-                if (lastUserEl) {
-                    lastUserEl.innerHTML = sanitizeAndRenderMarkdown(newInput);
-                    attachMessageActions(lastUserEl, conversations.messages.length - 1, 'user', conversations.messages[conversations.messages.length - 1]);
-                }
-            } else {
-                addWarning('Unable to get content from shared URL: ' + OrionSecurity.escapeHtml(url));
-            }
-        } catch {
-            addWarning('Error while trying to get content from shared URL: ' + OrionSecurity.escapeHtml(url));
-        }
-    }
-    return true;
-}
-
 function updateBusyControls(isBusy) {
     const stopBtn = document.getElementById('stop_gen');
     if (stopBtn) {
@@ -884,7 +859,9 @@ async function chat() {
     toggleAiGenAnimation(true);
     updateBusyControls(true);
     try {
-        await changeUserInputIfNeeded();
+        if (conversations.messages.length) {
+            last_user_input = conversations.messages[conversations.messages.length - 1].content;
+        }
         if (chosen_platform === 'google') {
             return await geminiChat();
         }
@@ -1062,11 +1039,11 @@ voice_rec?.addEventListener('click', () => {
     recordVoice();
 });
 
-document.getElementById('cancel_rec_btn')?.addEventListener('click', () => {
-    stopRecorder(false);
-});
-
 async function startChat() {
+    if (typeof isRecording === 'function' && isRecording()) {
+        stopRecorder(true);
+        return false;
+    }
     stopRecorder(false);
     if (!is_chat_enabled) return false;
 
@@ -1376,7 +1353,6 @@ async function geminiChat(fileUri = '', with_stream = true, the_data = '') {
             toolName,
             needsTool,
             toolsList: tools_list,
-            genParams: OrionProviders.getGenerationParams(),
             stripCommandFn: stripCommand
         });
 
@@ -1620,7 +1596,6 @@ async function streamChat(can_use_tools = true) {
             needsTool,
             toolName,
             toolsList: tools_list,
-            genParams: OrionProviders.getGenerationParams(),
             stripCommandFn: stripCommand
         });
 
@@ -1968,38 +1943,6 @@ function togglePasswordField(inputIdOrEl, btn) {
     }
 }
 
-function ragEndpointDialog() {
-    const useRag = localStorage.getItem('use_rag_endpoint');
-    const savedEndpoint = localStorage.getItem('rag_endpoint') || '';
-    const disableBlock = (useRag === 'yes' || useRag == null)
-        ? `<div><p><b class="beta_warning">Warning</b> If you no longer wish to use or see this alert, click disable.</p>
-           <button type="button" onclick="disableRag()">Disable</button></div>`
-        : '';
-    const cnt = `
-        <div><p>Configure an endpoint for advanced search.</p></div>
-        <input id="set_rag_endpoint" type="url" name="set_rag_endpoint" value="${OrionSecurity.escapeAttr(savedEndpoint)}" placeholder="RAG endpoint">
-        <button type="button" onclick="saveRagEndpoint()">Activate</button>
-        <div>
-            ${disableBlock}
-            <p>Learn more: <a target="_blank" rel="noopener" href="https://github.com/EliasPereirah/BrowserChat#rag-endpoint">RAG endpoint</a></p>
-        </div>`;
-    createDialog(cnt, 0, 'optionsDialog');
-}
-
-function disableRag() {
-    localStorage.setItem('use_rag_endpoint', 'no');
-    closeDialogs();
-}
-
-function saveRagEndpoint() {
-    const inputEl = document.querySelector('#set_rag_endpoint');
-    if (inputEl && inputEl.value.trim()) {
-        localStorage.setItem('rag_endpoint', inputEl.value.trim());
-        localStorage.setItem('use_rag_endpoint', 'yes');
-    }
-    closeDialogs();
-}
-
 const MODEL_USAGE_STORAGE_KEY = 'model_usage_counts';
 
 function getModelUsageMap() {
@@ -2189,7 +2132,7 @@ function setOptions() {
         </div>
         <hr>
         <div>
-            <strong>System Prompt</strong> <small>(supports <code>{{date}}</code> &amp; <code>{{lang}}</code>)</small>
+            <strong>System Prompt</strong>
             ${promptsOptions}
             <input id="prompt_name" type="text" name="prompt_name" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Name your prompt">
             <textarea class="system_prompt" placeholder="(Optional) How the AI should respond?">${esc(systemPrompt)}</textarea>
@@ -2198,12 +2141,10 @@ function setOptions() {
             <br>
             <div class="options_btn_grid">
                 <button type="button" class="more_opt_btn" onclick="addModelsOptions()">Add Models</button>
-                <button type="button" class="more_opt_btn" onclick="openGenerationParamsDialog()">Parameters</button>
                 <button type="button" class="more_opt_btn" onclick="openCustomProvidersDialog()">Custom Providers</button>
                 <button type="button" class="plugin_opt_btn" onclick="pluginOptions()">Plugins</button>
                 <button type="button" class="more_opt_btn" onclick="moreOptions()">More Options</button>
                 <button type="button" class="more_opt_btn" onclick="dialogFileSearchTool()">File Search</button>
-                <button type="button" class="more_opt_btn" onclick="dialogSetYouTubeCaptionApiEndpoint()">YouTube Captions</button>
             </div>
         </div>`;
 
@@ -2289,14 +2230,15 @@ function setOptions() {
             badge.className = 'model_provider_pill';
             badge.textContent = options.providerName || platformId;
             btn.appendChild(badge);
-        } else if (options.createdMs > 0) {
+        }
+        if (options.createdMs > 0) {
             const isoDate = new Date(options.createdMs).toISOString().slice(0, 10);
             const dateBadge = document.createElement('span');
             dateBadge.className = 'model_date_pill';
             dateBadge.title = `Created: ${isoDate}`;
             dateBadge.textContent = isoDate;
             btn.appendChild(dateBadge);
-        } else if (options.usageCount > 0) {
+        } else if (!options.showProvider && options.usageCount > 0) {
             const usedBadge = document.createElement('span');
             usedBadge.className = 'model_used_pill';
             usedBadge.title = `Used ${options.usageCount} time(s)`;
@@ -2313,7 +2255,46 @@ function setOptions() {
         pickerList.innerHTML = '';
         const query = (pickerSearch?.value || '').trim().toLowerCase();
 
-        // 1. Most Used available models at the top
+        // 1. Newly fetched models at the very top (before Most Used)
+        const fetchedEntries = [];
+        for (const [pid, rawList] of Object.entries(transientFetchedModels)) {
+            if (!Array.isArray(rawList) || !PLATFORM_DATA[pid]) continue;
+            const pName = PLATFORM_DATA[pid].name || pid;
+            const savedList = PLATFORM_DATA[pid].models || [];
+            for (const m of rawList) {
+                if (savedList.includes(m)) continue;
+                if (query && !m.toLowerCase().includes(query) && !pName.toLowerCase().includes(query) && !pid.toLowerCase().includes(query)) {
+                    continue;
+                }
+                fetchedEntries.push({
+                    platform: pid,
+                    providerName: pName,
+                    model: m,
+                    createdMs: transientFetchedDates[pid]?.[m] || 0
+                });
+            }
+        }
+
+        if (fetchedEntries.length > 0) {
+            const fetchedTitle = document.createElement('div');
+            fetchedTitle.className = 'model_picker_section_title';
+            fetchedTitle.textContent = 'Fetched Models (select one to save)';
+            pickerList.appendChild(fetchedTitle);
+
+            const fetchedWrap = document.createElement('div');
+            fetchedWrap.className = 'fetched_top_models_list';
+            for (const item of fetchedEntries) {
+                fetchedWrap.appendChild(createModelRowButton(item.platform, item.model, {
+                    showProvider: true,
+                    providerName: item.providerName,
+                    createdMs: item.createdMs,
+                    usageCount: 0
+                }));
+            }
+            pickerList.appendChild(fetchedWrap);
+        }
+
+        // 2. Most Used available models
         const mostUsed = getMostUsedAvailableModels(8).filter(item => {
             if (!query) return true;
             return item.model.toLowerCase().includes(query) || item.providerName.toLowerCase().includes(query);
@@ -2337,7 +2318,7 @@ function setOptions() {
             pickerList.appendChild(mostUsedWrap);
         }
 
-        // 2. Providers (collapsed by default; click a provider to expand its models)
+        // 3. Providers (collapsed by default; click a provider to expand its models)
         const provTitle = document.createElement('div');
         provTitle.className = 'model_picker_section_title';
         provTitle.textContent = 'Providers';
@@ -2347,27 +2328,19 @@ function setOptions() {
         for (const [pid, pdata] of Object.entries(PLATFORM_DATA)) {
             const pName = pdata.name || pid;
             const savedModels = sortModelsForProvider(pid, pdata.models || []);
-            const rawTransient = Array.isArray(transientFetchedModels[pid]) ? transientFetchedModels[pid] : [];
-            const fetchedOnlyModels = rawTransient.filter(m => !savedModels.includes(m));
-
             const providerMatchesQuery = !query || pName.toLowerCase().includes(query) || pid.toLowerCase().includes(query);
             const matchingSaved = query
                 ? (providerMatchesQuery ? savedModels : savedModels.filter(m => m.toLowerCase().includes(query)))
                 : savedModels;
-            const matchingFetched = query
-                ? (providerMatchesQuery ? fetchedOnlyModels : fetchedOnlyModels.filter(m => m.toLowerCase().includes(query)))
-                : fetchedOnlyModels;
-            const totalMatching = matchingSaved.length + matchingFetched.length;
 
-            if (query && !providerMatchesQuery && totalMatching === 0) {
+            if (query && !providerMatchesQuery && matchingSaved.length === 0) {
                 continue;
             }
             renderedProviders++;
 
-            const hasAnyModelMatch = savedModels.some(m => m.toLowerCase().includes(query))
-                || fetchedOnlyModels.some(m => m.toLowerCase().includes(query));
+            const hasAnyModelMatch = savedModels.some(m => m.toLowerCase().includes(query));
             const isExpanded = query
-                ? (totalMatching > 0 && (expandedPlatform === pid || !providerMatchesQuery || hasAnyModelMatch))
+                ? (matchingSaved.length > 0 && (expandedPlatform === pid || !providerMatchesQuery || hasAnyModelMatch))
                 : expandedPlatform === pid;
 
             const group = document.createElement('div');
@@ -2390,9 +2363,7 @@ function setOptions() {
 
             const countBadge = document.createElement('span');
             countBadge.className = 'provider_count_badge';
-            countBadge.textContent = matchingFetched.length > 0
-                ? `${matchingSaved.length} + ${matchingFetched.length}`
-                : String(matchingSaved.length);
+            countBadge.textContent = String(matchingSaved.length);
 
             headerBtn.append(arrow, label, countBadge);
             headerBtn.onclick = () => {
@@ -2408,7 +2379,7 @@ function setOptions() {
                 const modelsWrap = document.createElement('div');
                 modelsWrap.className = 'provider_models_list';
 
-                if (totalMatching === 0) {
+                if (matchingSaved.length === 0) {
                     const emptyRow = document.createElement('div');
                     emptyRow.className = 'provider_empty_row';
                     emptyRow.textContent = 'No models loaded.';
@@ -2426,16 +2397,6 @@ function setOptions() {
                         const usage = getModelUsageEntry(pid, m);
                         modelsWrap.appendChild(createModelRowButton(pid, m, { usageCount: usage.count }));
                     }
-                    if (matchingFetched.length > 0) {
-                        const fetchedLabel = document.createElement('div');
-                        fetchedLabel.className = 'fetched_subsection_title';
-                        fetchedLabel.textContent = 'Fetched (select one to save)';
-                        modelsWrap.appendChild(fetchedLabel);
-                        for (const m of matchingFetched) {
-                            const createdMs = transientFetchedDates[pid]?.[m] || 0;
-                            modelsWrap.appendChild(createModelRowButton(pid, m, { usageCount: 0, createdMs }));
-                        }
-                    }
                 }
                 group.appendChild(modelsWrap);
             }
@@ -2443,7 +2404,7 @@ function setOptions() {
             pickerList.appendChild(group);
         }
 
-        if (renderedProviders === 0 && mostUsed.length === 0) {
+        if (renderedProviders === 0 && mostUsed.length === 0 && fetchedEntries.length === 0) {
             const noRes = document.createElement('div');
             noRes.className = 'provider_empty_row';
             noRes.textContent = 'No matching models found.';
@@ -2468,10 +2429,11 @@ function setOptions() {
             transientFetchedDates[targetPlatform] = list.createdMap || {};
             const filteredNote = list.filteredOutCount > 0 ? ` (${list.filteredOutCount} non-text filtered)` : '';
             addWarning(`Found ${list.length} models for ${PLATFORM_DATA[targetPlatform].name}${filteredNote} — select one to save.`, true, 'success_dialog');
-            expandedPlatform = targetPlatform;
+            expandedPlatform = null;
             focusedPlatform = targetPlatform;
             updateFetchButtonHint();
             setPanelOpen(true);
+            if (pickerList) pickerList.scrollTop = 0;
         } catch (err) {
             addWarning('Fetch models failed: ' + esc(err.message), false, 'fail_dialog');
         } finally {
@@ -2605,54 +2567,6 @@ function setOptions() {
     }
 }
 
-function openGenerationParamsDialog() {
-    closeDialogs();
-    const p = OrionProviders.getGenerationParams();
-    const html = `
-        <div class="gen_params_dialog">
-            <h3>Model Generation Parameters</h3>
-            <p>Leave blank to use provider defaults.</p>
-            <label for="param_temp">Temperature (0.0 – 2.0)</label>
-            <input id="param_temp" type="number" step="0.1" min="0" max="2" value="${OrionSecurity.escapeAttr(p.temperature)}" placeholder="Default">
-
-            <label for="param_top_p">Top-P (0.0 – 1.0)</label>
-            <input id="param_top_p" type="number" step="0.05" min="0" max="1" value="${OrionSecurity.escapeAttr(p.top_p)}" placeholder="Default">
-
-            <label for="param_max_tokens">Max Output Tokens</label>
-            <input id="param_max_tokens" type="number" step="1" min="1" value="${OrionSecurity.escapeAttr(p.max_tokens)}" placeholder="Default">
-
-            <label for="param_reasoning">Reasoning / Thinking Effort</label>
-            <select id="param_reasoning">
-                <option value="" ${p.reasoning_effort === '' ? 'selected' : ''}>Provider Default</option>
-                <option value="none" ${p.reasoning_effort === 'none' ? 'selected' : ''}>None</option>
-                <option value="low" ${p.reasoning_effort === 'low' ? 'selected' : ''}>Low</option>
-                <option value="medium" ${p.reasoning_effort === 'medium' ? 'selected' : ''}>Medium</option>
-                <option value="high" ${p.reasoning_effort === 'high' ? 'selected' : ''}>High</option>
-            </select>
-            <div class="dialog_actions">
-                <button type="button" id="save_gen_params_btn">Save Parameters</button>
-                <button type="button" class="disable_btn" id="reset_gen_params_btn">Reset</button>
-            </div>
-        </div>`;
-    createDialog(html, 0, 'optionsDialog');
-
-    document.getElementById('save_gen_params_btn').onclick = () => {
-        OrionProviders.saveGenerationParams({
-            temperature: document.getElementById('param_temp').value,
-            top_p: document.getElementById('param_top_p').value,
-            max_tokens: document.getElementById('param_max_tokens').value,
-            reasoning_effort: document.getElementById('param_reasoning').value
-        });
-        closeDialogs();
-        addWarning('Generation parameters saved!', true, 'success_dialog');
-    };
-    document.getElementById('reset_gen_params_btn').onclick = () => {
-        OrionProviders.saveGenerationParams({ temperature: '', top_p: '', max_tokens: '', reasoning_effort: '' });
-        closeDialogs();
-        addWarning('Parameters reset to defaults.', true, 'success_dialog');
-    };
-}
-
 function openCustomProvidersDialog() {
     closeDialogs();
     const esc = OrionSecurity.escapeHtml;
@@ -2774,66 +2688,41 @@ function pluginOptions() {
     createDialog(cnt, 0, 'optionsDialog');
 }
 
-function moreOptions(show = 'all') {
+function moreOptions() {
     closeDialogs();
     const escAttr = OrionSecurity.escapeAttr;
     const audioEnabled = localStorage.getItem('audio_feature') === '1';
-    const ttsProvider = localStorage.getItem('tts_provider') || (localStorage.getItem('elabs_api_key') ? 'elevenlabs' : 'browser');
+    const hasElabsKey = Boolean((localStorage.getItem('elabs_api_key') || '').trim());
+    const hasGroqKey = Boolean((localStorage.getItem('groq.api_key') || '').trim());
     const elabsVoice = localStorage.getItem('elabs_voice_id') || 'pFZP5JQG7iQjIQuC4Bku';
-    const openaiVoice = localStorage.getItem('openai_tts_voice') || 'alloy';
-    const sttProvider = localStorage.getItem('stt_provider') || '';
     const sttLang = localStorage.getItem('stt_language') || '';
 
     const disableAudioHtml = audioEnabled
         ? `<p><b id="audio_txt_status">TTS active:</b> <button type="button" class="disable_btn" onclick="disableAudioFeature()">Disable Audio</button></p>`
         : `<p><b id="audio_txt_status">TTS disabled:</b> <button type="button" onclick="enableAudioFeature()">Enable Audio</button></p>`;
 
+    const elabsPlaceholder = hasElabsKey
+        ? 'ElevenLabs API Key (saved — enter new to replace)'
+        : 'ElevenLabs API Key';
+    const groqPlaceholder = hasGroqKey
+        ? 'Groq API Key for Whisper STT (saved — enter new to replace)'
+        : 'Groq API Key (for Whisper STT)';
+
     const audioOptions = `
-        <p><b>Text-to-Speech (TTS) &amp; Speech-to-Text (STT)</b></p>
-        <label for="tts_provider_sel">TTS Provider:</label>
-        <select id="tts_provider_sel">
-            <option value="browser" ${ttsProvider === 'browser' ? 'selected' : ''}>Browser Speech (Free / Offline)</option>
-            <option value="elevenlabs" ${ttsProvider === 'elevenlabs' ? 'selected' : ''}>ElevenLabs</option>
-            <option value="openai" ${ttsProvider === 'openai' ? 'selected' : ''}>OpenAI TTS (uses OpenAI key)</option>
-        </select>
+        <p><b>Text-to-Speech (ElevenLabs)</b></p>
         <div class="pwd_wrap">
-            <input id="elabs_key_inp" type="text" class="masked_secret" data-secret-mask="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="ElevenLabs API Key (if using ElevenLabs)">
+            <input id="elabs_key_inp" type="text" class="masked_secret" data-secret-mask="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="${elabsPlaceholder}">
             <button type="button" class="toggle_pwd_btn" onclick="togglePasswordField('elabs_key_inp', this)">Show</button>
         </div>
         <input id="elabs_voice_inp" type="text" autocomplete="off" data-lpignore="true" data-form-type="other" value="${escAttr(elabsVoice)}" placeholder="ElevenLabs Voice ID">
-        <select id="openai_voice_sel">
-            ${['alloy', 'nova', 'shimmer', 'echo', 'onyx', 'fable'].map(v => `<option value="${v}" ${openaiVoice === v ? 'selected' : ''}>OpenAI Voice: ${v}</option>`).join('')}
-        </select>
-        <label for="stt_provider_sel">STT Provider (Voice Input):</label>
-        <select id="stt_provider_sel">
-            <option value="" ${sttProvider === '' ? 'selected' : ''}>Auto (Groq &gt; OpenAI &gt; Browser)</option>
-            <option value="browser" ${sttProvider === 'browser' ? 'selected' : ''}>Browser Speech Recognition (Free)</option>
-            <option value="groq" ${sttProvider === 'groq' ? 'selected' : ''}>Groq Whisper</option>
-            <option value="openai" ${sttProvider === 'openai' ? 'selected' : ''}>OpenAI Whisper</option>
-        </select>
-        <input id="stt_lang_inp" type="text" value="${escAttr(sttLang)}" placeholder="STT Language code (optional, e.g. pt, en)">
-        <button type="button" onclick="enableAudioFeature()">Save Speech Settings</button>
-        ${disableAudioHtml}`;
-
-    const cseOption = `
-        <hr>
-        <p><b>RAG: Search With Google</b></p>
-        <p>Enable Google <abbr title="Custom Search Engine">CSE</abbr> to let the AI search the web.</p>
+        <p><b>Speech-to-Text (Groq Whisper)</b></p>
         <div class="pwd_wrap">
-            <input type="text" id="cse_google_api_key" class="masked_secret" data-secret-mask="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Google CSE API Key">
-            <button type="button" class="toggle_pwd_btn" onclick="togglePasswordField('cse_google_api_key', this)">Show</button>
+            <input id="groq_stt_key_inp" type="text" class="masked_secret" data-secret-mask="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="${groqPlaceholder}">
+            <button type="button" class="toggle_pwd_btn" onclick="togglePasswordField('groq_stt_key_inp', this)">Show</button>
         </div>
-        <input type="text" id="cse_google_cx_id" autocomplete="off" data-lpignore="true" data-form-type="other" placeholder="Google CX ID">
-        <button type="button" onclick="enableGoogleCse()">Activate</button>`;
-
-    const gCseStatus = isGoogleCseActive()
-        ? `<button type="button" id="disable_g_cse" class="disable_btn" onclick="disableGoogleCse()">Disable CSE</button>`
-        : '';
-
-    const ragOptions = `
-        <div><hr>
-        <p>For a more efficient RAG configure advanced search</p>
-        <button type="button" onclick="ragEndpointDialog()">Advanced</button></div>`;
+        <input id="stt_lang_inp" type="text" value="${escAttr(sttLang)}" placeholder="STT Language code (optional, e.g. en, fr, es)">
+        <button class="save_btn" type="button" onclick="enableAudioFeature()">Save Settings</button>
+        ${disableAudioHtml}`;
 
     const importExportConfigs = `
         <div><hr>
@@ -2841,9 +2730,7 @@ function moreOptions(show = 'all') {
         <button type="button" onclick="downloadChatHistory()">Export</button>
         <button type="button" onclick="restoreChatHistory()">Import</button></div>`;
 
-    const cnt = show === 'cse'
-        ? `<div>${cseOption}${gCseStatus}</div>`
-        : `<div>${audioOptions}${cseOption}${gCseStatus}${ragOptions}${importExportConfigs}</div>`;
+    const cnt = `<div>${audioOptions}${importExportConfigs}</div>`;
 
     createDialog(cnt, 0, 'optionsDialog');
 }
@@ -2963,27 +2850,6 @@ function addNewModel() {
     updateChatPlaceholder();
     addWarning('New model added successfully!', true, 'success_dialog');
     addModelsOptions();
-}
-
-function setYouTubeCaptionApiEndpoint() {
-    const ele = document.querySelector('#yt_down_caption_endpoint');
-    if (ele) {
-        localStorage.setItem('yt_down_caption_endpoint', ele.value.trim());
-    }
-    closeDialogs();
-}
-
-function dialogSetYouTubeCaptionApiEndpoint() {
-    const saved = localStorage.getItem('yt_down_caption_endpoint') || '';
-    const cnt = `
-        <div>
-            <p>Configure a YouTube caption extraction API endpoint.</p>
-            <input value="${OrionSecurity.escapeAttr(saved)}" id="yt_down_caption_endpoint" name="yt_down_caption_endpoint" placeholder="API Endpoint">
-            <button type="button" onclick="setYouTubeCaptionApiEndpoint()">Save</button>
-            <p>Share a YouTube URL and the AI will answer based on the video captions.</p>
-        </div>
-        <div><p>More info: <a target="_blank" rel="noopener" href="https://github.com/EliasPereirah/BrowserChat/tree/master#youtube-caption">YouTube Caption Docs</a></p></div>`;
-    createDialog(cnt, 0, 'optionsDialog');
 }
 
 function savePrompt(close_dialog = true) {
@@ -3137,9 +3003,6 @@ function enableAudioFeature() {
     const status = document.querySelector('#audio_txt_status');
     localStorage.setItem('audio_feature', '1');
 
-    const ttsSel = document.getElementById('tts_provider_sel');
-    if (ttsSel) localStorage.setItem('tts_provider', ttsSel.value);
-
     const elabsKeyEl = document.querySelector('#elabs_key_inp');
     if (elabsKeyEl && elabsKeyEl.value.trim().length > 5) {
         localStorage.setItem('elabs_api_key', elabsKeyEl.value.trim());
@@ -3150,13 +3013,13 @@ function enableAudioFeature() {
         localStorage.setItem('elabs_voice_id', voiceEl.value.trim());
     }
 
-    const oaVoiceEl = document.getElementById('openai_voice_sel');
-    if (oaVoiceEl) {
-        localStorage.setItem('openai_tts_voice', oaVoiceEl.value);
+    const groqKeyEl = document.getElementById('groq_stt_key_inp');
+    if (groqKeyEl && groqKeyEl.value.trim().length > 5) {
+        localStorage.setItem('groq.api_key', groqKeyEl.value.trim());
+        if (chosen_platform === 'groq') {
+            api_key = groqKeyEl.value.trim();
+        }
     }
-
-    const sttSel = document.getElementById('stt_provider_sel');
-    if (sttSel) localStorage.setItem('stt_provider', sttSel.value);
 
     const sttLangEl = document.getElementById('stt_lang_inp');
     if (sttLangEl) localStorage.setItem('stt_language', sttLangEl.value.trim());
@@ -3168,28 +3031,14 @@ function enableAudioFeature() {
 function needToolUse(inputText) {
     const lui = String(inputText || '').trim();
     const cmd = (lui.match(/^[a-z]+:/i)?.[0] || '').toLowerCase();
-    const cmdList = ['search:', 's:', 'javascript:', 'js:', 'dt:', 'pic:', 'imagine:'];
-    if (localStorage.getItem('yt_down_caption_endpoint')) {
-        cmdList.push('youtube:', 'yt:');
-    }
-    if (cmdList.includes(cmd)) return true;
-    if (/youtube\.com|youtu\.be/i.test(lui)) {
-        const now = Date.now();
-        if ((now - last_auto_yt_fn_call) / 1000 > 10 && localStorage.getItem('yt_down_caption_endpoint')) {
-            last_auto_yt_fn_call = now;
-            return true;
-        }
-    }
-    return false;
+    const cmdList = ['javascript:', 'js:', 'dt:', 'pic:', 'imagine:'];
+    return cmdList.includes(cmd);
 }
 
 function whichTool(inputText) {
     const lui = String(inputText || '').trim();
     const cmd = (lui.match(/^[a-z]+:/i)?.[0] || '').toLowerCase();
-    if (cmd === 'search:' || cmd === 's:') return 'googleSearch';
     if (cmd === 'javascript:' || cmd === 'js:') return 'javascriptCodeExecution';
-    if (cmd === 'youtube:' || cmd === 'yt:') return 'youtubeCaption';
-    if (/youtube\.com\/watch|youtu\.be/i.test(lui)) return 'youtubeCaption';
     if (cmd === 'dt:') return 'dt';
     if (cmd) return cmd.replaceAll(':', '');
     return '';
@@ -3206,178 +3055,6 @@ function commandManager(input_text) {
     const stripped = padded.replace(/^[a-z]+:(.*?)\s/i, ' ').trim();
     prompt = prompt.replaceAll('{{USER_INPUT}}', stripped).replaceAll('{{ARG1}}', args);
     return prompt;
-}
-
-async function youtubeCaption(data) {
-    dispatcher = 'system';
-    const ytEndpoint = localStorage.getItem('yt_down_caption_endpoint') || '';
-    if (!ytEndpoint) {
-        dialogSetYouTubeCaptionApiEndpoint();
-        await removeLastMessage();
-        enableChat();
-        toggleAiGenAnimation(false);
-        return false;
-    }
-
-    const url = data?.url || '';
-    if (!url) addWarning('youtubeCaption() received no URL param');
-
-    let caption = '';
-    let videoTitle = '';
-    const body = new URLSearchParams();
-    body.append('yt_url', url);
-
-    try {
-        const res = await fetch(ytEndpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body
-        });
-        const json = await res.json();
-        caption = json.caption || '';
-        videoTitle = json.title || '';
-    } catch {
-        console.log('Error fetching ' + ytEndpoint);
-    }
-
-    if (!caption) {
-        addWarning('Could not get subtitles for this video', false);
-    } else {
-        const lastInput = pre_function_text || last_user_input.replace(/^[a-z]+:(.*?)\s/i, ' ');
-        const escTitle = OrionSecurity.escapeHtml(videoTitle);
-        const escCaption = OrionSecurity.escapeHtml(caption);
-        const cnt = `${lastInput} <details><summary><b>Title</b>: ${escTitle}</summary><br><b>Caption</b>: ${escCaption}</details>`;
-        pre_function_text = '';
-        const idx = conversations.messages.length - 1;
-        if (idx >= 0) {
-            conversations.messages[idx].content = cnt;
-            const ele = document.querySelector('.message.user:last-of-type') || document.querySelector('.message:nth-last-of-type(1)');
-            if (ele) {
-                ele.innerHTML = sanitizeAndRenderMarkdown(cnt);
-                attachMessageActions(ele, idx, 'user', conversations.messages[idx]);
-            }
-        }
-    }
-
-    setTimeout(loadVideo, 500);
-    if (chosen_platform === 'google') {
-        await geminiChat();
-    } else {
-        await streamChat(false);
-    }
-    toggleAiGenAnimation(false);
-    enableChat();
-    return true;
-}
-
-async function retrieveContentFromUrl(url) {
-    if (!url) return false;
-    const ragEndpoint = localStorage.getItem('rag_endpoint');
-    if (!ragEndpoint) {
-        addWarning('No [rag_endpoint] found!');
-        return false;
-    }
-    const urlencoded = new URLSearchParams();
-    urlencoded.append('url', url);
-    const res = await fetch(ragEndpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: urlencoded
-    });
-    return await res.json();
-}
-
-function enableGoogleCse() {
-    const gKey = document.querySelector('#cse_google_api_key')?.value.trim() || '';
-    const gCx = document.querySelector('#cse_google_cx_id')?.value.trim() || '';
-    if (gKey && gCx) {
-        localStorage.setItem('cse_google_api_key', gKey);
-        localStorage.setItem('cse_google_cx_id', gCx);
-        closeDialogs();
-        addWarning('Google CSE successfully defined!', true, 'success_dialog');
-    } else {
-        addWarning('Error: API Key and/or CX ID not defined for Google Custom Search', true, 'fail_dialog');
-    }
-}
-
-function disableGoogleCse() {
-    localStorage.removeItem('cse_google_api_key');
-    localStorage.removeItem('cse_google_cx_id');
-    document.querySelector('#disable_g_cse')?.remove();
-    closeDialogs();
-}
-
-function isGoogleCseActive() {
-    return !!(localStorage.getItem('cse_google_api_key') && localStorage.getItem('cse_google_cx_id'));
-}
-
-async function gcseActive() {
-    return isGoogleCseActive();
-}
-
-async function googleSearch(data) {
-    const isCseActive = isGoogleCseActive();
-    const ragEndpoint = localStorage.getItem('rag_endpoint');
-    if (!isCseActive && !ragEndpoint) {
-        const cseOpt = `<p>You need to activate Google CSE to use this feature!</p>
-            <p><button type="button" class="more_opt_btn" onclick="moreOptions('cse')">See Options</button></p>
-            <p>Once enabled, type <code>s: question</code> or <code>search: question</code>.</p>`;
-        addWarning(cseOpt, false, 'dialog_warning');
-        toggleAiGenAnimation(false);
-        enableChat();
-        await removeLastMessage();
-        return false;
-    }
-
-    const term = data?.term || '';
-    if (!term) addWarning('googleSearch() received no search param');
-
-    const gs = new GoogleSearch();
-    const results = await gs.search(term);
-    let txtResult = '';
-
-    if (results && Array.isArray(results.items)) {
-        results.items.forEach(item => {
-            txtResult += `\n- **Title**: ${item.title || ''}\n- **Snippet**: ${item.snippet || ''}\n\n`;
-        });
-    } else if (results && (results.text || Array.isArray(results.snippets))) {
-        if (results.text) txtResult += results.text;
-        if (Array.isArray(results.snippets)) {
-            let spId = 1;
-            const snippets = results.snippets.map(s => `<p>${spId++}: ${OrionSecurity.escapeHtml(s)}</p>`).join('');
-            txtResult += '\n <b>Snippets</b>: ' + snippets;
-        }
-    } else {
-        if (isCseActive) addWarning('Got no result from Google Search');
-        await removeLastMessage();
-        toggleAiGenAnimation(false);
-        enableChat();
-        return false;
-    }
-
-    const lastInput = pre_function_text || last_user_input.replace(/^[a-z]+:(.*?)\s/i, ' ');
-    pre_function_text = '';
-    const escTerm = OrionSecurity.escapeHtml(term);
-    const escRes = OrionSecurity.escapeHtml(txtResult);
-    const idx = conversations.messages.length - 1;
-    if (idx >= 0) {
-        const displayCnt = `${lastInput} <details><summary>Search Results [${escTerm}]: </summary>${escRes}</details>`;
-        const ele = document.querySelector('.message.user:last-of-type') || document.querySelector('.message:nth-last-of-type(1)');
-        if (ele) {
-            ele.innerHTML = sanitizeAndRenderMarkdown(displayCnt);
-            attachMessageActions(ele, idx, 'user', conversations.messages[idx]);
-        }
-        conversations.messages[idx].content = `User prompt: ${lastInput}\nrespond based on this context: <details><summary>Search Results [${escTerm}]: </summary>${escRes}</details>`;
-    }
-
-    if (chosen_platform === 'google') {
-        await geminiChat();
-    } else {
-        await streamChat(false);
-    }
-    toggleAiGenAnimation(false);
-    enableChat();
-    return true;
 }
 
 async function toolHandle(toolCall) {

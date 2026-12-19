@@ -59,11 +59,11 @@
         const html = `
             <div class="backup_dialog">
                 <h3>Export Settings &amp; Chats</h3>
-                <p>Export all conversations (IndexedDB) and settings/API keys.</p>
+                <p>Export all conversations, settings and API keys.</p>
                 <label for="backup_passphrase">Optional encryption passphrase (AES-256-GCM):</label>
                 <input type="text" id="backup_passphrase" class="masked_secret" data-secret-mask="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="Leave empty for plain JSON">
                 <div class="dialog_actions">
-                    <button id="btn_export_encrypted" class="btn_primary">Export Backup</button>
+                    <button id="btn_export_encrypted" class="save_btn">Export Backup</button>
                 </div>
             </div>`;
         global.createDialog(html, 0, 'optionsDialog');

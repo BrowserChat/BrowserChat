@@ -6,13 +6,6 @@
     let activeButton = null;
     let activeObjectUrl = null;
 
-    function getTtsProvider() {
-        const stored = localStorage.getItem('tts_provider');
-        if (stored) return stored;
-        if (localStorage.getItem('elabs_api_key')) return 'elevenlabs';
-        return 'browser';
-    }
-
     function cleanTextForSpeech(raw) {
         if (!raw) return '';
         const parser = new DOMParser();
@@ -28,9 +21,6 @@
     }
 
     function stopCurrentAudio() {
-        if (global.speechSynthesis) {
-            global.speechSynthesis.cancel();
-        }
         if (activeAudio) {
             activeAudio.pause();
             activeAudio = null;
@@ -57,56 +47,7 @@
         }
     }
 
-    function speakWithBrowser(text, btn) {
-        if (!global.speechSynthesis) {
-            global.addWarning?.('Browser Text-to-Speech is not supported in this browser.', true, 'fail_dialog');
-            return;
-        }
-        if (activeButton === btn && global.speechSynthesis.speaking) {
-            stopCurrentAudio();
-            return;
-        }
-        stopCurrentAudio();
-        const utterance = new SpeechSynthesisUtterance(text);
-        const preferredLang = localStorage.getItem('tts_lang') || navigator.language || 'en-US';
-        utterance.lang = preferredLang;
-        activeButton = btn;
-        setBtnPlaying(btn, true);
-
-        utterance.onend = () => {
-            setBtnPlaying(btn, false);
-            if (activeButton === btn) activeButton = null;
-        };
-        utterance.onerror = () => {
-            setBtnPlaying(btn, false);
-            if (activeButton === btn) activeButton = null;
-        };
-        global.speechSynthesis.speak(utterance);
-    }
-
-    async function fetchTtsAudioBuffer(text, provider) {
-        if (provider === 'openai') {
-            const key = localStorage.getItem('openai.api_key');
-            if (!key) throw new Error('OpenAI API key is not configured.');
-            const voice = localStorage.getItem('openai_tts_voice') || 'alloy';
-            const res = await fetch('https://api.openai.com/v1/audio/speech', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${key}`
-                },
-                body: JSON.stringify({
-                    model: 'gpt-4o-mini-tts',
-                    input: text.slice(0, 4096),
-                    voice
-                })
-            });
-            if (!res.ok) {
-                throw new Error(`OpenAI TTS error (${res.status})`);
-            }
-            return await res.arrayBuffer();
-        }
-
+    async function fetchTtsAudioBuffer(text) {
         // ElevenLabs
         const key = localStorage.getItem('elabs_api_key');
         if (!key) throw new Error('ElevenLabs API key is not configured.');
@@ -164,9 +105,9 @@
                 return;
             }
 
-            const provider = getTtsProvider();
-            if (provider === 'browser') {
-                speakWithBrowser(speechText, btn);
+            const key = (localStorage.getItem('elabs_api_key') || '').trim();
+            if (!key) {
+                global.addWarning?.('Please configure an ElevenLabs API key in More Options to use TTS.', true, 'fail_dialog');
                 return;
             }
 
@@ -190,7 +131,7 @@
             setBtnPlaying(btn, true);
 
             try {
-                const arrayBuf = await fetchTtsAudioBuffer(speechText, provider);
+                const arrayBuf = await fetchTtsAudioBuffer(speechText);
                 const blob = new Blob([arrayBuf], { type: 'audio/mpeg' });
                 cachedBufferUrl = URL.createObjectURL(blob);
                 activeObjectUrl = cachedBufferUrl;

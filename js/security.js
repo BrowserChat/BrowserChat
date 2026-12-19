@@ -2,8 +2,6 @@
     'use strict';
 
     const ALLOWED_TOOLS = new Set([
-        'googleSearch',
-        'youtubeCaption',
         'javascriptCodeExecution'
     ]);
 
