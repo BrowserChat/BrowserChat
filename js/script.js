@@ -279,7 +279,7 @@ function createMessageActionBar(msgIndex, role, msgObj) {
         fullEditBtn.className = 'msg_action_btn';
         fullEditBtn.textContent = 'Editor';
         fullEditBtn.title = 'Open full chat editor';
-        fullEditBtn.onclick = () => window.open('experiments/chat_editing?chat_id=' + encodeURIComponent(chat_id), '_blank', 'noopener');
+        fullEditBtn.onclick = () => window.open('labs/chat_editing?chat_id=' + encodeURIComponent(chat_id), '_blank', 'noopener');
 
         menu.append(copyBtn, regenBtn, editBtn, forkBtn, delBtn, infoBtn, fullEditBtn);
     } else {
@@ -335,8 +335,8 @@ async function editMessageInline(msgIndex, canResend = false) {
             <h3>Edit ${esc(msg.role)} message</h3>
             <textarea id="inline_edit_ta" rows="8">${esc(msg.content || '')}</textarea>
             <div class="dialog_actions">
-                <button type="button" id="inline_edit_save">Save</button>
-                ${canResend ? '<button type="button" id="inline_edit_resend">Save &amp; Resend</button>' : ''}
+                <button type="button" id="inline_edit_save" class="save_btn">Save</button>
+                ${canResend ? '<button type="button" id="inline_edit_resend" class="save_btn">Save &amp; Resend</button>' : ''}
             </div>
         </div>`;
     createDialog(html, 0, 'optionsDialog');
@@ -2428,7 +2428,7 @@ function setOptions() {
             transientFetchedModels[targetPlatform] = list;
             transientFetchedDates[targetPlatform] = list.createdMap || {};
             const filteredNote = list.filteredOutCount > 0 ? ` (${list.filteredOutCount} non-text filtered)` : '';
-            addWarning(`Found ${list.length} models for ${PLATFORM_DATA[targetPlatform].name}${filteredNote} — select one to save.`, true, 'success_dialog');
+            addWarning(`Found ${list.length} models for ${PLATFORM_DATA[targetPlatform].name}. Select one to save.`, true, 'success_dialog');
             expandedPlatform = null;
             focusedPlatform = targetPlatform;
             updateFetchButtonHint();
