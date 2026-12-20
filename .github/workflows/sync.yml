@@ -3,7 +3,7 @@ name: Sync Fork
 
 on:
   schedule:
-    - cron: '0 */6 * * *' # A cada 6 horas
+    - cron: '0 */6 * * *' 
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ jobs:
 
     steps:
       - name: Sync fork
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: BrowserChat/BrowserChat
           token: ${{ secrets.GITHUB_TOKEN }}
