@@ -1,4 +1,4 @@
-const CACHE_NAME = 'orionchat-static-v4.0.18';
+const CACHE_NAME = 'browserchat-static-v4.1.1';
 const STATIC_ASSETS = [
     './',
     './index.html',

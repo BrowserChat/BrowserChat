@@ -2303,7 +2303,7 @@ pre:has(code):before {
 }
 
 .artifact_actions button.active {
-    background: #7578e1;
+    background: #393a45;
     color: #fff;
     border-color: #7578e1;
 }

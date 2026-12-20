@@ -170,11 +170,11 @@ ${'<'}/script>`;
             <div class="artifact_header">
                 <span class="artifact_title"></span>
                 <div class="artifact_actions">
-                    <button type="button" id="artifact_tab_preview" class="active">Preview</button>
-                    <button type="button" id="artifact_tab_source">Source</button>
-                    <button type="button" id="artifact_newtab">New Tab</button>
-                    <button type="button" id="artifact_download">Download</button>
-                    <button type="button" id="artifact_close" aria-label="Close preview">×</button>
+                    <button type="button" id="artifact_tab_preview" class="active save_btn">Preview</button>
+                    <button type="button" id="artifact_tab_source" class="save_btn">Source</button>
+                    <button type="button" id="artifact_newtab" class="save_btn">New Tab</button>
+                    <button type="button" id="artifact_download" class="save_btn">Download</button>
+                    <button type="button" id="artifact_close" class="save_btn" aria-label="Close preview">×</button>
                 </div>
             </div>
             <div class="artifact_body">
@@ -207,7 +207,7 @@ ${'<'}/script>`;
 
         document.getElementById('artifact_newtab').onclick = () => {
             localStorage.setItem('preview', htmlDoc);
-            window.open('experiments/preview', '_blank', 'noopener');
+            window.open('labs/preview', '_blank', 'noopener');
         };
 
         document.getElementById('artifact_download').onclick = () => {
